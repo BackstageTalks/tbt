@@ -1036,6 +1036,7 @@ def _publish_predictions(
     champion_sha256=None, tier_picks=None, ace_shadow_rows=None, line_first_shadow_rows=None,
     paired_candidate_predictions=(), paired_candidate_path=None, paired_status_out=None,
     settlement_backfill_attempts=None,
+    winner_offer=(), winner_pairs=None, morning_board=None,
 ):
     # This stage publishes a pending deployment candidate. `issued_at` stays
     # empty until the workflow confirms a successful public Azure deployment.
@@ -1075,9 +1076,24 @@ def _publish_predictions(
     issued_ace_picks = list(ace_picks) + [
         freeze_most_aces_price(row) for row in ace_winner_picks
     ]
+    from tbt.services.winner_wave import enabled as waves_enabled
+    wave_options, wave_audit, pulse = {}, [], {}
+    if waves_enabled():
+        try:
+            from winner_price_waves import prepare
+            quotes, pulse = prepare(predictions, winner_offer, winner_pairs or {}, now=now, day=public_offer_day)
+            wave_options["winner_quotes"] = quotes
+            from tbt.services.top_blend import enabled as top_blend_enabled, late_context
+            if top_blend_enabled():
+                wave_options["top_late_context"] = late_context(
+                    prior_feed, ledger, public_offer_day, morning=morning_refresh,
+                )
+        except Exception as exc:
+            # Optional enrichment can never hold the morning publication.
+            print(json.dumps({"winner_waves_unavailable": type(exc).__name__}), flush=True)
     ledger_predictions = annotate_market_publication_candidates(
         ledger_predictions, ace_picks=issued_ace_picks, sg_picks=sg_picks,
-        doubles_picks=doubles_picks, public_offer_day=public_offer_day,
+        doubles_picks=doubles_picks, public_offer_day=public_offer_day, **wave_options,
     )
     _morning_memory_probe("publication_settlement_input_before")
     settlement_source = matches if settlement_matches is None else settlement_matches
@@ -1106,7 +1122,7 @@ def _publish_predictions(
         ace_picks=issued_ace_picks, ace_report=ace_report,
         sg_picks=sg_picks, sg_report=sg_report,
         doubles_picks=doubles_picks, doubles_report=doubles_report,
-        public_offer_day=public_offer_day,
+        public_offer_day=public_offer_day, **wave_options,
     )
     _morning_memory_probe("publication_market_selection_after")
     paired_requested = os.getenv("TBT_PAIRED_MARKET_SHADOW_ENABLED", "").lower() == "true"
@@ -1241,13 +1257,50 @@ def _publish_predictions(
     # Historical ledger, snapshots and REAL betting ROI stay untouched.
     feed, indicative_audit = annotate_feed_indicative_odds(feed)
     feed["indicative_odds_audit"] = indicative_audit
+    if wave_options:
+        try:
+            from winner_price_waves import decorate
+            shown = dict(feed)
+            wave_audit = decorate(shown, prior_feed, pulse, now=now)
+            feed = shown
+        except Exception as exc:
+            print(json.dumps({"winner_display_unavailable": type(exc).__name__}), flush=True)
     try:  # Coloured dots: which Slovak bookmakers list the pick. Display only, no provider call.
         from pulse_sk_offer import mark_books
         from tennis_state import State
-        print(json.dumps({"sk_marks": mark_books(feed, prior_feed, State("pulse-sk").data.get("offer") or {},
+        board = morning_board() if morning_board else State("pulse-sk")
+        print(json.dumps({"sk_marks": mark_books(feed, prior_feed, board.data.get("offer") or {},
                                                  datetime.now(timezone.utc))}), flush=True)
     except Exception as exc:
         print(json.dumps({"sk_marks": "unavailable:" + type(exc).__name__}), flush=True)
+    # Separate ACCA ledger never enters the singles betting KPI or ordinary
+    # publication arrays. All existing data comes from this generation.
+    acca_asset = None
+    from tbt.services import acca_triple
+    if acca_triple.enabled():
+        try:
+            from winner_price_waves import all_pairs, price_row, event_id
+            from actual_start_archive import verify_private_destination
+            if store.repository != "BackstageTalks/tbt-data" or not verify_private_destination():
+                raise RuntimeError("ACCA private archive unverified")
+            acca_asset = store.directory / acca_triple.ASSET
+            if acca_triple.ASSET in store._asset_names():
+                store.download(extra_names=(acca_triple.ASSET,), required_names=(acca_triple.ASSET,),
+                               require_bundle_manifest=True)
+                previous = read_json(acca_asset,None)
+            else:
+                previous = acca_triple.empty_state()
+            pairs = {event_id(row): all_pairs(row, winner_pairs or {}, pulse, now)
+                     for row in predictions if isinstance(row,dict)} if wave_options else {}
+            catalog = acca_triple.eligible_legs(predictions, pairs, day=public_offer_day,
+                                                now=now, price_row=price_row) if wave_options else {}
+            acca = acca_triple.update(previous,catalog,records,day=public_offer_day,now=now,morning=morning_refresh)
+            feed[acca_triple.KEY] = acca_triple.display(acca,public_offer_day,now)
+            write_json(acca_asset,clean(acca))
+        except Exception as exc:
+            acca_asset = None
+            feed.pop(acca_triple.KEY,None)
+            print(json.dumps({"acca_triple_unavailable": type(exc).__name__}),flush=True)
     write_json(store.directory / "ledger.json", records)
     write_json(store.directory / "feed.json", feed)
     write_json(store.directory / "daily_offer_snapshot.json", snapshot)
@@ -1267,6 +1320,8 @@ def _publish_predictions(
         candidate_snapshot = clean(build_selection_candidate_snapshot(
             predictions, generated_at=now, public_offer_day=public_offer_day,
         ))
+        if wave_options:
+            candidate_snapshot["winner_waves"] = clean(wave_audit)
         candidate_month_path = store.directory / f"selection_candidates_{now:%Y-%m}.json.gz"
         candidate_history = {"schema": 1, "month": f"{now:%Y-%m}", "snapshots": []}
         if morning_refresh and os.getenv("MORNING_REFRESH", "").lower() == "true":
@@ -1404,6 +1459,8 @@ def _publish_predictions(
         store.directory / "feed.json",
         store.directory / "daily_offer_snapshot.json",
     ]
+    if acca_asset is not None:
+        bundle.append(acca_asset)
     if archive_ready and not morning_refresh:
         bundle.append(candidate_month_path)
     if isinstance(comparator_artifact, dict) and not comparator_artifact.get("reused"):
@@ -2199,6 +2256,11 @@ def main():
             shadow_enabled = False
 
     prediction_dir = cache / "predictions"
+    morning_board = None
+    if args.morning_refresh and os.getenv("TBT_BLEND_TWO_WAVE", "").strip().lower() == "true":
+        from winner_price_waves import prefetch_board
+        from tennis_state import State as StoredTennisState
+        morning_board = prefetch_board(lambda: StoredTennisState("pulse-sk"))
     prediction_store = ReleaseStore(
         args.data_repository,
         "tbt-predictions-v1",
@@ -2679,6 +2741,7 @@ def main():
         projection_discovery_report = {}
         bookmaker_lines_by_event = {}
         prop_market_payloads = {}
+        winner_pairs, winner_offer = {}, ()
         market_guard_references = {}
         winner_skips = {}
         default_winner_skip = None if projection_odds_cap else "disabled"
@@ -2820,6 +2883,8 @@ def main():
                         except (TypeError, ValueError):
                             continue
                         market.update(quote.get("provenance") or {})
+                        if quote.get("winner_pairs"):
+                            winner_pairs[event_id] = quote["winner_pairs"]
                         enriched = attach_match_winner_market(
                             row, market, captured_at=captured_at,
                             provider_id=2, betting_day=odds_report.get("betting_day"),
@@ -2900,7 +2965,7 @@ def main():
         try:
             from pulse_sk_offer import attach_winners, load_offer, match_doubles
             from tennis_state import State
-            pairs = load_offer(State("pulse-sk"), doubles_now, "doubles")
+            pairs = load_offer(morning_board() if morning_board else State("pulse-sk"), doubles_now, "doubles")
             doubles_predictions, doubles_sk["offer"] = attach_winners(
                 doubles_predictions, pairs, odds_report.get("betting_day"), doubles_now, match_doubles)
             doubles_shadow, doubles_sk["shadow"] = attach_winners(
@@ -2941,7 +3006,8 @@ def main():
         try:
             from pulse_sk_offer import load_offer, match_events, offer_totals
             from tennis_state import State
-            sk_links = match_events(load_offer(State("pulse-sk"), sk_now), predictions)
+            sk_offer = load_offer(morning_board() if morning_board else State("pulse-sk"), sk_now)
+            sk_links = match_events(sk_offer, predictions)
             if projection_odds_cap:
                 offer_totals(sk_links, available_projection_markets, bookmaker_lines_by_event)
         except Exception as exc:
@@ -3275,13 +3341,17 @@ def main():
                 "priced_selection_policy": "odds_first_exact_market_then_model_independent_top10",
             }
         # Stored Slovak winner prices fill only matches both providers left unpriced; no provider call.
-        if projection_odds_cap:
+        if projection_odds_cap or os.getenv("TBT_BLEND_TWO_WAVE", "").strip().lower() == "true":
             try:
                 from pulse_sk_offer import attach_winners, load_offer
                 from tennis_state import State
                 winners_now = datetime.now(timezone.utc)
-                predictions, sk_winners = attach_winners(
-                    predictions, load_offer(State("pulse-sk"), winners_now), odds_report.get("betting_day"), winners_now)
+                winner_offer = load_offer(morning_board() if morning_board else State("pulse-sk"), winners_now)
+                if projection_odds_cap:
+                    predictions, sk_winners = attach_winners(
+                        predictions, winner_offer, odds_report.get("betting_day"), winners_now)
+                else:
+                    sk_winners = {"status": "display_only"}
             except Exception as exc:
                 sk_winners = {"status": "unavailable:" + type(exc).__name__}
             print(json.dumps({"sk_winner_offer": sk_winners}), flush=True)
@@ -3309,7 +3379,7 @@ def main():
                 predictions, freshness = refresh_stale_h2h(
                     prop_client, predictions, prediction_ledger, prior_feed,
                     now=datetime.now(timezone.utc), attach=attach_match_winner_market,
-                    extract=extract_match_winner_odds, max_calls=150,
+                    extract=extract_match_winner_odds, max_calls=150, winner_pairs=winner_pairs,
                 )
                 print(json.dumps({"match_winner_prepublish_freshness": freshness}), flush=True)
             from morning_prices import refresh_stale_primary
@@ -3392,6 +3462,7 @@ def main():
         doubles_picks=doubles_picks, doubles_report=doubles_report,
         doubles_matches=doubles_completed, doubles_upcoming=doubles_upcoming,
         prior_feed=prior_feed, prior_snapshot=prior_snapshot,
+        winner_offer=winner_offer, winner_pairs=winner_pairs, morning_board=morning_board,
         settlement_matches=settlement_history,
         settlement_backfill_attempts=settlement_backfill_attempts,
         comparator_artifact=comparator_artifact,

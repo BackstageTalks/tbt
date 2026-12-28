@@ -45,7 +45,7 @@ const now = Date.parse('2026-11-01T19:00:00Z');
 function run(matchAt, version = '7.2.1+build', feedAt = '2026-11-01T06:20:00Z', onLine = true) {
   const texts = Object.fromEntries(['footerFeedUpdate', 'footerHealthLabel'].map(id => [id, {textContent:''}]));
   const classes = {};
-  const host = {classList: {toggle: (name, on) => {classes[name] = on;}}};
+  const host = {closest: () => null, classList: {toggle: (name, on) => {classes[name] = on;}}};
   const dot = {title:'', getAttribute: name => attributes[name], setAttribute: (name, value) => {attributes[name] = value;}};
   const attributes = {};
   const byId = id => id === 'footerSystemStatus' ? host : id === 'footerSystemDot' ? dot : texts[id];

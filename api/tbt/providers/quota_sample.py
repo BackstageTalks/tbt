@@ -14,7 +14,13 @@ TENNIS_ACCOUNTS = {
     "ASH" + ("_" + slot if slot else ""): "ash" + slot
     for slot in ("", *MATCHSTAT[1:])
 }
-POOLS = (*HOSTS.values(), "pulse", "prop", "propB", "propM", "propK", "propD", "propL", "propBT",
+PULSE_FREE_POOLS = {
+    "pulseTennisTipsport": "PulseScore · Tenis Tipsport",
+    "pulseTennisFortuna": "PulseScore · Tenis Fortuna",
+    "pulseTennisNike": "PulseScore · Tenis Niké",
+    "pulseFallback": "PulseScore · náhradný spoločný kľúč (tenis)",
+}
+POOLS = (*HOSTS.values(), "pulse", *PULSE_FREE_POOLS, "prop", "propB", "propM", "propK", "propD", "propL", "propBT",
          *("matchstat" + k for k in MATCHSTAT), *TENNIS_ACCOUNTS.values())
 
 

@@ -306,6 +306,17 @@ def _section_feed_rows(feed, section, key):
     return rows
 
 
+def _winner_issue(row):
+    """Bind the issued blend and quote, never a later presentation overlay."""
+    if "issued_probability" not in row:
+        return ()
+    contract = row.get("betting") or row
+    return (("winner_wave_v1", row["issued_probability"], contract.get("provider_id"),
+             contract.get("captured_at"), contract.get("odds_bookmaker"), contract.get("odds_source_id"),
+             contract.get("fair_implied_probability"),
+             *([row["added"]] if type(row.get("added")) is bool else [])),)
+
+
 def _market_commitment_from_feed_row(row, section):
     if not isinstance(row, dict):
         raise ValueError("Invalid market publication feed row")
@@ -332,7 +343,7 @@ def _market_commitment_from_feed_row(row, section):
         row.get("projection_metric"),
         row.get("projection_confidence"),
         row.get("projection_label"),
-    ) + exact_ace_contract(row)
+    ) + exact_ace_contract(row) + _winner_issue(row)
 
 
 def _market_commitment_from_publication(event_id, publication):
@@ -354,13 +365,14 @@ def _market_commitment_from_publication(event_id, publication):
         publication.get("projection_metric"),
         publication.get("projection_confidence"),
         publication.get("projection_label"),
-    ) + exact_ace_contract(publication)
+    ) + exact_ace_contract(publication) + _winner_issue(publication)
 
 
 def _prepared_market_commitment_hash(commitment):
     # Preserve pre-existing pre-deployment hashes. The added ACES identity is
     # matched exactly by the ledger lookup and frozen independently below.
-    return _evidence_hash(commitment[:15])
+    winner = isinstance(commitment[-1], tuple) and commitment[-1][:1] == ("winner_wave_v1",)
+    return _evidence_hash(commitment if winner else commitment[:15])
 
 
 def _value_issuance_evidence_ready(feed_row: dict) -> tuple[bool, str]:
@@ -681,6 +693,16 @@ def restore_published_market_snapshots(feed, ledger, *, quarantine_report=None):
             # match_status.runtime_settled_results consumes this exact record
             # to build same-day Results rows from the external status snapshot.
             row["market_publications"] = [public_market_publication(snapshot)]
+            if section in {"prime", "top_daily"}:
+                row.pop("issued_probability", None)
+                row.pop("added", None)
+                row.pop("added_at", None)
+                if type(snapshot.get("added")) is bool:
+                    row["added"] = snapshot["added"]
+                    if snapshot.get("added") and snapshot.get("issued_at"):
+                        row["added_at"] = snapshot["issued_at"]
+                if "issued_probability" in snapshot:
+                    row["issued_probability"] = row["blend_probability"] = snapshot["issued_probability"]
             betting = row.get("betting")
             if isinstance(betting, dict):
                 for field in ("odds", "model_probability", "edge", "expected_value", "fair_implied_probability", "captured_at", "provider_id", "selection"):
@@ -1331,7 +1353,9 @@ def carry_forward_betting_day_market_rows(
             )
             if not ident or ident in seen:
                 continue
-            kept.append(deepcopy(row))
+            carried_row = deepcopy(row)
+            carried_row.pop("winner_wave", None)  # refreshed separately after publication integrity
+            kept.append(carried_row)
             seen.add(ident)
             carried += 1
 
@@ -1415,6 +1439,7 @@ def carry_forward_betting_day_market_rows(
                     # counting picks already issued earlier in the same day.
                     continue
             if (key == "top_daily_picks" and not already_published
+                    and type(row.get("added")) is not bool
                     and len(core_ids) >= core_minimum
                     and (_top_display_probability(row) or 0) + 1e-12 < core_floor):
                 # A never-issued weak pick can be skipped. A previously issued
@@ -1422,6 +1447,14 @@ def carry_forward_betting_day_market_rows(
                 skipped_top_fallback += 1
                 continue
 
+            if key == "top_daily_picks" and not already_published and row.get("added") is True:
+                from .top_blend import ADDED_TOP_LIMIT
+                if not intraday_enabled or sum(x.get("added") is True for x in kept) >= ADDED_TOP_LIMIT:
+                    continue
+                if not _market_row_before_cutoff(row, now, intraday_cutoff):
+                    skipped_cutoff += 1
+                    continue
+                intraday_row = True
             added = deepcopy(row)
             if intraday_row:
                 added["publication_source"] = "intraday"
@@ -1490,6 +1523,8 @@ def build_daily_offer_snapshot(
                 start_hour=start_hour,
             ) == day
         ]
+        for card in kept:
+            card.pop("winner_wave", None)  # never freeze a display-only refresh into issuance
         snapshot[key] = kept
         totals[key] = len(kept)
     snapshot["totals"] = totals

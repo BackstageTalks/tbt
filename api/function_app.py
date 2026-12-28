@@ -174,6 +174,7 @@ from tbt.services.entitlements import (
 )
 from tbt.services.login_metrics import load_login_statistics, TRACKING_STARTED_AT
 from tbt.services.page_reload_metrics import record_reload, load_reload_statistics
+from tbt.services import pwa_usage
 from tbt.services.account_telemetry import (
     load_account_telemetry_settings, save_account_telemetry_settings,
     prune_account_telemetry,
@@ -1130,6 +1131,8 @@ def auth_config(req):
         "release": RELEASE,
         "server_ready": False,
     }
+    if pwa_usage.enabled():  # the public answer stays unchanged while the feature is off
+        payload["pwa_stats_enabled"] = True
     if provider != "firebase":
         payload["error"] = "firebase_not_configured"
         return response(payload, 503)
@@ -2153,6 +2156,14 @@ def _build_authorized_feed_payload(req, *, bootstrap=False, results_only=False):
             # Results-only exits after the complete authorization/settlement
             # boundary, before unrelated dashboard/KPI/storage work.
             if results_only:
+                # Private in-process grant only; never included in the public
+                # Results payload. No source access on the default-off path.
+                if (os.getenv("BLINQ_CLOSING_RECEIPT_PROJECTION_ENABLED") == "true"
+                        and exclusions_available and not data.get("results_archive_unavailable")
+                        and not source_feed.get("results_archive_unavailable")
+                        and entitlements.get("results") is True
+                        and not is_suspended(user)):
+                    data["_closing_receipt_detail_grant"] = match_detail_entitlements(account_data, runtime_ui)
                 return scrub_clv_internal_fields(data)
             # Results-based dashboard scalars must observe exactly the same
             # category, position and per-account grants as the Results table.
@@ -2408,6 +2419,32 @@ def results_page(req):
     else:
         page_rows = rows[start:start + size]
         total = len(rows)
+    # Response-only enrichment after existing member authorization and page
+    # window. The optional minimized private projection never rewrites ledger,
+    # revision, KPI or independently authenticated issued results.
+    if os.getenv("BLINQ_CLOSING_RECEIPT_PROJECTION_ENABLED") == "true":
+        from tbt.services.closing_receipt_projection import (
+            attach_authorized_results, load_configured_projection, stamp as receipt_stamp,
+        )
+        now = datetime.now(timezone.utc)
+        if window_days:
+            lower_bound = datetime.fromtimestamp(lower, timezone.utc)
+            upper_bound = datetime.fromtimestamp(upper, timezone.utc)
+        else:
+            # Only rows on this already-authorized unscoped page are eligible.
+            dates = [dt for row in page_rows if isinstance(row, dict)
+                     if (dt := receipt_stamp(row.get("scheduled_at"))) is not None]
+            lower_bound = min(dates, default=now)
+            upper_bound = now + timedelta(microseconds=1)
+        detail_grant = authorized.get("_closing_receipt_detail_grant")
+        page_rows = attach_authorized_results(
+            page_rows, enabled=os.getenv("BLINQ_CLOSING_RECEIPT_PROJECTION_ENABLED"),
+            authenticated=isinstance(detail_grant, dict), email_verified=isinstance(detail_grant, dict),
+            suspended=False, detail_access=detail_grant,
+            results_allowed=(authorized.get("entitlements") or {}).get("results") is True,
+            window_start=lower_bound, window_end=upper_bound, now=now,
+            load_private_index=load_configured_projection,
+        )
     return response({
         "results": [_results_page_row(row) for row in page_rows],
         "page": page,
@@ -3739,6 +3776,12 @@ def internal_account_inactivity_worker(req):
         except AdminStorageUnavailable:
             logging.exception("Account telemetry retention cleanup unavailable")
             result["telemetry_pruned"] = {"error": "storage_unavailable"}
+        if pwa_usage.enabled():
+            try:
+                result["pwa_stats_pruned"] = pwa_usage.prune()
+            except AdminStorageUnavailable:
+                logging.warning("App telemetry retention unavailable")
+                result["pwa_stats_pruned"] = {"error": "storage_unavailable"}
         persisted=True
         try:
             save_account_worker_status(result)
@@ -4979,6 +5022,41 @@ def page_reload_event(req):
         return response({"error": "invalid_event_id"}, 400)
     except AuthUnavailable:
         return response({"error": "auth_unavailable"}, 503)
+    except AdminStorageUnavailable:
+        return response({"error": "telemetry_storage_unavailable"}, 503)
+
+
+@app.route(route="v1/telemetry/pwa-usage", methods=["POST"])
+def pwa_usage_event(req):
+    """Only authenticated, verified, consented standalone-instance metrics."""
+    try:
+        user = _verified_user(req)
+        if not user:
+            return response({"error": "unauthorized"}, 401)
+        if not pwa_usage.enabled():
+            return response({"recorded": False, "enabled": False})
+        if not user.get("email_verified") or is_suspended(user):
+            return response({"error": "forbidden"}, 403)
+        if len(req.get_body()) > 512:
+            return response({"error": "invalid_app_observation"}, 400)
+        return response({"recorded": pwa_usage.observe(req.get_json()), "enabled": True})
+    except (ValueError, TypeError):
+        return response({"error": "invalid_app_observation"}, 400)
+    except AuthUnavailable:
+        return response({"error": "auth_unavailable"}, 503)
+    except AdminStorageUnavailable:
+        return response({"error": "telemetry_storage_unavailable"}, 503)
+
+
+@app.route(route="v1/admin/pwa-usage", methods=["GET"])
+def admin_pwa_usage(req):
+    try:
+        _, denied = _admin_user(req)
+        if denied:
+            return denied
+        return response(pwa_usage.aggregate())
+    except AuthUnavailable:
+        return response({"error": "admin_auth_unavailable"}, 503)
     except AdminStorageUnavailable:
         return response({"error": "telemetry_storage_unavailable"}, 503)
 

@@ -3,7 +3,7 @@
   'use strict';
 
   const $ = id => document.getElementById(id);
-  const state = { adminGuideOpen:false,adminLayoutView:'access',adminInsightsView:'messages',adminInfoResultsExpanded:false,adminInfoRetentionDays:0,adminHistoryRetention:null,adminHistoryRetentionLoading:false,adminHistoryRetentionError:'', feed: {upcoming:[],results:[],performance:{},history:{},model:null}, ui:null, uiSource:null, route:'predictions', page:0, showAll:false, authMode:'login', authEnabled:true, draftLoaded:false, selectedElement:'HERO_BANNER_1', adminPlan:'rookie', adminTab:'accounts', adminUsers:null, adminActivity:null, adminTelemetry:null, adminTelemetryLoading:false, adminTelemetryError:'', adminTelemetryExpanded:false, adminActivityLoading:false, adminActivityError:'', adminActivityExpanded:true, adminActivityView:'tg', adminActivitySearch:'', adminActivityActionBusy:false, adminUsersLoading:false, adminUsersError:'', adminDiagnostics:null, adminDiagnosticsLoading:false, adminCalibration:null, adminCalibrationLoading:false, adminCalibrationError:'', adminSelectedUser:null, adminUsersWarning:'', adminUserFilters:{q:'',plan:'all',status:'all',sort:'email',loginDate:''}, previewPlan:null, newsPool:[], bannerObserver:null, bannerTimers:new WeakMap(), runtimeConfigLoaded:false, uiStorageAvailable:null, uiRuntimeNotice:'', adminUiSnapshots:null, adminUiSnapshotsLoading:false, adminUiSnapshotsError:'', adminPreRestorePreview:null, resultsFilters:{category:'all',tour:'',surface:'',window:'today',dateFrom:'',dateTo:'',bettingDay:true}, resultsPage:0, resultsPageSize:50, marketPage:{top_daily:0,value:0,doubles:0,ace:0,sg:0}, dashboardVisibility:null, demoFeedBackup:null, demoMode:false, heroIndex:0, heroTimer:null, heroPaused:false, adminPreviewIndex:0, adminPreviewPaused:false, adminPreviewPinnedId:null, adminPreviewTimer:null, dailyHubTab:'daily', dailyHubExpanded:false, dashboardSearch:'', dailyHubTournament:'', dailyHubSelected:{daily:'',prime:'',top:'',value:'',ace:'',double_faults:'',games:'',sets:'',doubles:'',board:''}, insights:[], insightsUnread:0, insightsLoading:false, insightsStorageUnavailable:false, insightDrawerOpen:false, insightFilter:'all', insightChannel:'info', liveRadarTab:'comeback', adminInsights:null, adminInsightsLoading:false, adminInsightsError:'', adminInfoResults:null, adminInfoResultsLoading:false, adminInfoResultsError:'', adminLiveResults:null, adminLiveResultsLoading:false, adminLiveResultsError:'', adminInsightEditingId:'', adminLiveRadarStatus:null, adminLiveRadarLoading:false, userLiveRadarStatus:null, userLiveRadarLoading:false, liveRadarHeartbeat:null, privateUpdatesLastPoll:0, privateUpdatesBusy:false, presentationConfig:null, siteContent:null, pushConfig:null, pushBusy:false, projectGroups:[], projectGroupsLoading:false, projectGroupsError:'', activeProjectGroupId:'', adminProjectGroups:null, adminProjectGroupsLoading:false, adminProjectGroupsError:'', adminProjectGroupId:'' };
+  const state = { adminGuideOpen:false,adminLayoutView:'access',adminInsightsView:'messages',adminInfoResultsExpanded:false,adminInfoRetentionDays:0,adminHistoryRetention:null,adminHistoryRetentionLoading:false,adminHistoryRetentionError:'', feed: {upcoming:[],results:[],performance:{},history:{},model:null}, ui:null, uiSource:null, route:'predictions', page:0, showAll:false, authMode:'login', authEnabled:true, draftLoaded:false, selectedElement:'HERO_BANNER_1', adminPlan:'rookie', adminTab:'accounts', adminUsers:null, adminActivity:null, adminPwaUsage:null, adminPwaUsageLoading:false, adminPwaUsageError:"", adminTelemetry:null, adminTelemetryLoading:false, adminTelemetryError:'', adminTelemetryExpanded:false, adminActivityLoading:false, adminActivityError:'', adminActivityExpanded:true, adminActivityView:'tg', adminActivitySearch:'', adminActivityActionBusy:false, adminUsersLoading:false, adminUsersError:'', adminDiagnostics:null, adminDiagnosticsLoading:false, adminCalibration:null, adminCalibrationLoading:false, adminCalibrationError:'', adminSelectedUser:null, adminUsersWarning:'', adminUserFilters:{q:'',plan:'all',status:'all',sort:'email',loginDate:''}, previewPlan:null, newsPool:[], bannerObserver:null, bannerTimers:new WeakMap(), runtimeConfigLoaded:false, uiStorageAvailable:null, uiRuntimeNotice:'', adminUiSnapshots:null, adminUiSnapshotsLoading:false, adminUiSnapshotsError:'', adminPreRestorePreview:null, resultsFilters:{category:'all',tour:'',surface:'',window:'today',dateFrom:'',dateTo:'',bettingDay:true}, resultsPage:0, resultsPageSize:50, marketPage:{top_daily:0,value:0,doubles:0,ace:0,sg:0}, dashboardVisibility:null, demoFeedBackup:null, demoMode:false, heroIndex:0, heroTimer:null, heroPaused:false, adminPreviewIndex:0, adminPreviewPaused:false, adminPreviewPinnedId:null, adminPreviewTimer:null, dailyHubTab:'daily', dailyHubExpanded:false, dashboardSearch:'', dailyHubTournament:'', dailyHubSelected:{daily:'',prime:'',top:'',value:'',ace:'',double_faults:'',games:'',sets:'',doubles:'',board:''}, insights:[], insightsUnread:0, insightsLoading:false, insightsStorageUnavailable:false, insightDrawerOpen:false, insightFilter:'all', insightChannel:'info', liveRadarTab:'comeback', adminInsights:null, adminInsightsLoading:false, adminInsightsError:'', adminInfoResults:null, adminInfoResultsLoading:false, adminInfoResultsError:'', adminLiveResults:null, adminLiveResultsLoading:false, adminLiveResultsError:'', adminInsightEditingId:'', adminLiveRadarStatus:null, adminLiveRadarLoading:false, userLiveRadarStatus:null, userLiveRadarLoading:false, liveRadarHeartbeat:null, privateUpdatesLastPoll:0, privateUpdatesBusy:false, presentationConfig:null, siteContent:null, pushConfig:null, pushBusy:false, projectGroups:[], projectGroupsLoading:false, projectGroupsError:'', activeProjectGroupId:'', adminProjectGroups:null, adminProjectGroupsLoading:false, adminProjectGroupsError:'', adminProjectGroupId:'' };
   const pageSize = () => innerWidth >= 1700 ? 6 : innerWidth >= 1450 ? 5 : innerWidth >= 1200 ? 4 : innerWidth >= 900 ? 3 : 1;
   const dashboardCardsPerPanel = () => 1; // v6.5.16: dashboard is a lightweight one-pick preview; See more opens 3–5 picks.
   const escapeHtml = value => String(value ?? '').replace(/[&<>'"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[ch]));
@@ -458,6 +458,16 @@
     return raw;
   }
   const lcopy=(en,sk,cz=sk)=>locale==='sk'?sk:locale==='cz'?cz:en;
+  function smallUiLeftoversEnabled(){return state.ui?.presentation_flags?.small_ui_leftovers_v1===true;}
+  // Use only at the sites below: short standalone system notices, never
+  // document-wide punctuation cleanup, article copy or user-authored text.
+  function shortSystemNotice(message){
+    if(!smallUiLeftoversEnabled())return String(message??'');
+    const text=publicText(message).trim();
+    if(text.length>180||/[.!?…\n]/u.test(text.slice(0,-1)))return text;
+    return /\p{L}{3,}\.$/u.test(text)?text.slice(0,-1):text;
+  }
+  window.BlinqShortSystemNotice=shortSystemNotice;
   function uiCopy(path,fallback=''){
     const keys=String(path||'').split('.').filter(Boolean);
     const read=source=>{let node=source;for(const key of keys){if(!node||typeof node!=='object')return undefined;node=node[key];}return node;};
@@ -1487,7 +1497,7 @@
     document.querySelectorAll('#authDialog .auth-links,#authLanguages').forEach(node=>{node.inert=busy;});
     ['authName','authEmail','authPassword'].forEach(id=>{$(id).readOnly=busy;});
   }
-  function authSuccess(text){const node=$('authMessage');node.textContent=text;node.dataset.tone='success';}
+  function authSuccess(text){const node=$('authMessage');node.textContent=shortSystemNotice(text);node.dataset.tone='success';}
 
   async function handleAuthSubmit(event){
     event.preventDefault();
@@ -1496,16 +1506,16 @@
     const button=$('authSubmit'),message=$('authMessage'),passwordInput=$('authPassword'),emailInput=$('authEmail');
     const email=emailInput.value.trim().toLowerCase(), password=passwordInput.value;
     emailInput.value=email;
-    if(!email && state.authMode!=='recovery'){message.textContent=publicText('Enter your email address.');emailInput.focus();return;}
-    if(state.authMode!=='recovery'&&!emailInput.checkValidity()){message.textContent=publicText('Enter a valid email address.');emailInput.focus();return;}
+    if(!email && state.authMode!=='recovery'){message.textContent=shortSystemNotice(publicText('Enter your email address.'));emailInput.focus();return;}
+    if(state.authMode!=='recovery'&&!emailInput.checkValidity()){message.textContent=shortSystemNotice(publicText('Enter a valid email address.'));emailInput.focus();return;}
     const domain=email.split('@')[1]||'';
     const domainFix={
       'gmail.con':'gmail.com','gmail.comr':'gmail.com','gmail.co':'gmail.com',
       'gmai.com':'gmail.com','gmial.com':'gmail.com','outlook.con':'outlook.com'
     }[domain];
     if(state.authMode!=='recovery'&&domainFix){message.textContent=`Skontroluj e-mail: doména ${domain} vyzerá ako preklep. Myslel si ${domainFix}?`;emailInput.focus();return;}
-    if(['login','signup','recovery'].includes(state.authMode)&&!password){message.textContent=publicText('Enter your password.');passwordInput.focus();return;}
-    if(['signup','recovery'].includes(state.authMode)&&password.length<8){message.textContent=publicText('Choose a password with at least eight characters.');passwordInput.focus();return;}
+    if(['login','signup','recovery'].includes(state.authMode)&&!password){message.textContent=shortSystemNotice(publicText('Enter your password.'));passwordInput.focus();return;}
+    if(['signup','recovery'].includes(state.authMode)&&password.length<8){message.textContent=shortSystemNotice(publicText('Choose a password with at least eight characters.'));passwordInput.focus();return;}
     if(state.authMode==='signup'){const nick=$('authName').value.trim();if(!/^@?[A-Za-z0-9_]{5,32}$/.test(nick)){message.textContent='Telegram nickname musí mať 5–32 znakov: písmená, čísla alebo _.';$('authName').focus();return;}if(!$('authLegalConsent')?.checked){message.textContent='Pre vytvorenie účtu potvrď Podmienky používania a Ochranu súkromia.';$('authLegalConsent')?.focus();return;}}
     button.disabled=true; message.textContent='';
     setAuthProgress({signup:'Creating your account…',reset:'Sending the link…',recovery:'Saving your password…'}[state.authMode]||'Signing in…');
@@ -1563,9 +1573,9 @@
     const inferredWinner=p1Known&&p2Known?(p1>=p2?player1?.id:player2?.id):'';
     const winnerId=String(row?.winner_id || inferredWinner || '');
     const winner=winnerId===String(player1?.id)?player1:winnerId===String(player2?.id)?player2:null;
-    const probability=p1Known&&p2Known?Math.max(p1,p2):p1Known?p1:p2Known?p2:null;
+    const probability=row?.winner_wave?marketProbability(row):p1Known&&p2Known?Math.max(p1,p2):p1Known?p1:p2Known?p2:null;
     const betting=row?.betting&&typeof row.betting==='object'?row.betting:{};
-    return {id:row?.event_id||row?.id,date:row?.scheduled_at,tour:String(row?.tour||'').toUpperCase(),tournament:row?.tournament||'Tournament',surface:row?.surface||'unknown',round:row?.round||'',p1:player1?.name||'Player 1',p2:player2?.name||'Player 2',p1Id:player1?.id,p2Id:player2?.id,p1Prob:p1,p2Prob:p2,p1Rank:player1?.rank??null,p2Rank:player2?.rank??null,p1PrevRank:player1?.previous_rank??null,p2PrevRank:player2?.previous_rank??null,p1BestRank:player1?.best_rank??null,p2BestRank:player2?.best_rank??null,p1RankingPoints:player1?.ranking_points??null,p2RankingPoints:player2?.ranking_points??null,p1Country:player1?.country_code||'',p2Country:player2?.country_code||'',p1Photo:playerPhotoSource(row,player1,'player1'),p2Photo:playerPhotoSource(row,player2,'player2'),pick:winner?.name||'—',pickId:winnerId,probability,confidence:Number.isFinite(probability)?confidenceBand(probability):'unknown',signals:Array.isArray(row?.signals)?row.signals:[],quality:row?.quality&&typeof row.quality==='object'?row.quality:{},dataDepth:Number(row?.data_depth),odds:firstFinite(betting.odds,row?.odds),edge:firstFinite(betting.edge,row?.edge),expectedValue:firstFinite(betting.expected_value,row?.expected_value),bettingDay:betting.betting_day||'',model:row?.model_version||state.feed?.model?.version||'',raw:row};
+    return {id:row?.event_id||row?.id,date:row?.scheduled_at,tour:String(row?.tour||'').toUpperCase(),tournament:row?.tournament||'Tournament',surface:row?.surface||'unknown',round:row?.round||'',p1:player1?.name||'Player 1',p2:player2?.name||'Player 2',p1Id:player1?.id,p2Id:player2?.id,p1Prob:p1,p2Prob:p2,p1Rank:player1?.rank??null,p2Rank:player2?.rank??null,p1PrevRank:player1?.previous_rank??null,p2PrevRank:player2?.previous_rank??null,p1BestRank:player1?.best_rank??null,p2BestRank:player2?.best_rank??null,p1RankingPoints:player1?.ranking_points??null,p2RankingPoints:player2?.ranking_points??null,p1Country:player1?.country_code||'',p2Country:player2?.country_code||'',p1Photo:playerPhotoSource(row,player1,'player1'),p2Photo:playerPhotoSource(row,player2,'player2'),pick:winner?.name||'—',pickId:winnerId,probability,confidence:Number.isFinite(probability)?confidenceBand(probability):'unknown',signals:Array.isArray(row?.signals)?row.signals:[],quality:row?.quality&&typeof row.quality==='object'?row.quality:{},dataDepth:Number(row?.data_depth),odds:row?.winner_wave?winnerDisplayOdds(row):firstFinite(betting.odds,row?.odds),edge:firstFinite(betting.edge,row?.edge),expectedValue:firstFinite(betting.expected_value,row?.expected_value),bettingDay:betting.betting_day||'',model:row?.model_version||state.feed?.model?.version||'',raw:row};
   }
 
   function populateSelect(id,values,label){ const select=$(id),selected=select.value; select.innerHTML=`<option value="">${label}</option>`; [...values].filter(Boolean).sort().forEach(value=>{const opt=document.createElement('option');opt.value=value;opt.textContent=String(value).replaceAll('_',' ');select.appendChild(opt)}); if([...select.options].some(o=>o.value===selected)) select.value=selected; }
@@ -1639,8 +1649,9 @@
       const value=confidence==null?NaN:Number(confidence);
       return Number.isFinite(value)&&value>=0&&value<=1?value:null;
     }
-    // TOP only: show the same model + market number that already orders TOP.
-    // LOCKS, VALUE and the settled ledger keep the model's own percentage.
+    // The chosen player stays fixed even below 50%. Results read only the publication.
+    const current=row?.winner_wave?.probability;
+    if(Number.isFinite(current)&&current>0&&current<1)return current;
     const blended=row?.selection_tier==='sports_0.60'?Number(row?.blend_probability):NaN;
     if(blended>0&&blended<1)return blended;
     const raw=row?.blinq_probability??row?.probability??row?.win_probability??row?.model_probability??row?.confidence_probability;
@@ -2126,6 +2137,7 @@
   function renderSystemFooterStatus(){
     const host=$('footerSystemStatus'),update=$('footerFeedUpdate'),label=$('footerHealthLabel'),dot=$('footerSystemDot');
     if(!host||!update||!label)return;
+    host.closest('footer')?.classList.toggle('footer-two-line-status-v1',smallUiLeftoversEnabled());
     // One match updater timestamp powers both the visible "Aktualizácia"
     // time and the existing 30-minute ONLINE / DELAY health indicator.
     const matchAt=state.feed?.match_status_updated_at||'';
@@ -2233,7 +2245,7 @@
     if(state.projectGroupsLoading){status.textContent='Načítavam projektové skupiny…';list.innerHTML='';return;}
     if(state.projectGroupsError){status.textContent=state.projectGroupsError;list.innerHTML='';return;}
     const groups=Array.isArray(state.projectGroups)?state.projectGroups:[];
-    status.textContent=groups.length?`${groups.filter(g=>g.joined).length} moje · ${groups.length} projektov`:'Momentálne nie sú vytvorené žiadne projekty.';
+    status.textContent=groups.length?`${groups.filter(g=>g.joined).length} moje · ${groups.length} projektov`:shortSystemNotice('Momentálne nie sú vytvorené žiadne projekty.');
     list.innerHTML=groups.map(group=>{
       const joined=Boolean(group.joined),requested=String(group.request_status||'')==='requested';
       const contribution=Number(group.contribution_cents)>0?`${formatProjectMoney(group.contribution_cents,group.currency)} / osoba`:'Bez spoločného príspevku';
@@ -2529,9 +2541,12 @@
     return [...order,...DAILY_HUB_TABS.filter(id=>!order.includes(id))];
   }
   // Results filters follow the configurable home tab order, including admin changes.
-  const RESULT_CATEGORY_BY_TAB={daily:'top_daily',prime:'prime',value:'value',ace:'ace',ace_winner:'ace_winner',double_faults:'double_faults',sets:'sets',doubles:'doubles',games:'games'};
+  function accaAdminVisible(){return accountPlan()==='admin'&&!state.previewPlan&&state.feed?.acca_triple!=null;}
+  const RESULT_CATEGORY_BY_TAB={daily:'top_daily',acca_triple:'acca_triple',prime:'prime',value:'value',ace:'ace',ace_winner:'ace_winner',double_faults:'double_faults',sets:'sets',doubles:'doubles',games:'games'};
   function orderedResultCategories(){
-    return ['all',...orderedDailyHubTabs().map(tab=>RESULT_CATEGORY_BY_TAB[tab]).filter(Boolean)];
+    const order=['all',...orderedDailyHubTabs().map(tab=>RESULT_CATEGORY_BY_TAB[tab]).filter(Boolean)];
+    if(accaAdminVisible())order.splice(order.indexOf('top_daily')+1,0,'acca_triple');
+    return order;
   }
   function availableResultCategories(){
     const order=orderedResultCategories();
@@ -2556,6 +2571,7 @@
   function normalizedResultsCategory(value){
     const allowed=new Set(availableResultCategories().filter(value=>value!=='all'));
     const selected=[...new Set(String(value||'all').split(',').filter(value=>allowed.has(value)))];
+    if(selected.includes('acca_triple'))return 'acca_triple';
     return selected.length?selected.join(','):'all';
   }
   function authorizedResultPublication(publication){
@@ -2697,7 +2713,7 @@
   }
   function shortOddsDisplayRows(rows){
     const source=(Array.isArray(rows)?rows:[]).filter(offerSurfaceEligible);
-    const probability=row=>marketProbability(row)??-1;
+    const probability=row=>row?.winner_wave?.issued_probability??marketProbability(row)??-1;
     const odds=row=>{const value=Number(row?.odds??row?.betting?.odds);return Number.isFinite(value)?value:0;};
     // LOCKS has two jobs: surface attractive pre-match picks and keep the
     // full favourite pool available to Comeback Radar. Re-rank display only.
@@ -2719,6 +2735,7 @@
   }
 
   function dailyHubRows(tab){
+    if(tab==='acca_triple')return accaAdminVisible()&&state.feed.acca_triple.ticket?[state.feed.acca_triple.ticket]:[];
     if(tab==='daily'){
       // `daily_picks` is already server-authorized; never re-merge legacy arrays client-side.
       // Do not re-merge the legacy prime/top arrays here or a low tier could receive extra rows.
@@ -2760,7 +2777,7 @@
     });
   }
   function dailyHubTabLabel(tab){
-    return {daily:'TOP',prime:'LOCKS',value:'VALUE',ace:lcopy('ACES','ESÁ','ESA'),ace_winner:lcopy('MORE ACES','VIAC ES','VÍCE ES'),double_faults:lcopy('DOUBLE FAULTS','DVOJCHYBY','DVOJCHYBY'),doubles:lcopy('DOUBLES','ŠTVORHRA','ČTYŘHRA'),games:lcopy('GAMES','GAMY','GEMY'),sets:lcopy('SETS','SETY','SETY'),see_all:lcopy('SEE ALL','VŠETKY','VŠECHNY')}[tab]||String(tab||'').toUpperCase();
+    return {daily:'TOP',prime:'LOCKS',value:'VALUE',acca_triple:'ACCA',ace:lcopy('ACES','ESÁ','ESA'),ace_winner:lcopy('MORE ACES','VIAC ES','VÍCE ES'),double_faults:lcopy('DOUBLE FAULTS','DVOJCHYBY','DVOJCHYBY'),doubles:lcopy('DOUBLES','ŠTVORHRA','ČTYŘHRA'),games:lcopy('GAMES','GAMY','GEMY'),sets:lcopy('SETS','SETY','SETY'),see_all:lcopy('SEE ALL','VŠETKY','VŠECHNY')}[tab]||String(tab||'').toUpperCase();
   }
   function dailyHubPredictionCountLabel(n){
     const few=n>=2&&n<=4,plFew=n%10>=2&&n%10<=4&&!(n%100>=12&&n%100<=14);
@@ -2793,9 +2810,9 @@
     const normalized=n<=1?n:n/100,p=Math.max(0,Math.min(100,normalized*100));
     return `<span class="hub-confidence"><strong>${escapeHtml(pct(n))}</strong><i aria-hidden="true"><b style="width:${p.toFixed(1)}%"></b></i></span>`;
   }
-  function hubPredictionHtml(sourceTab,text,subLabel=''){
+  function hubPredictionHtml(sourceTab,text,subLabel='',noticeHtml=''){
     const label=subLabel||({daily:'TOP',prime:'LOCKS',value:'VALUE',ace:'ACES',ace_winner:'VIAC ES',double_faults:'DVOJCHYBY',doubles:'DOUBLES',games:'GAMES',sets:'SETS'}[sourceTab]||String(sourceTab||'').toUpperCase());
-    return `<span class="hub-pick-stack"><small>${escapeHtml(label)}</small><strong title="${escapeHtml(text)}">${escapeHtml(text)}</strong></span>`;
+    return `<span class="hub-pick-stack"><small>${escapeHtml(label)}</small><strong title="${escapeHtml(text)}">${escapeHtml(text)}</strong>${noticeHtml}</span>`;
   }
   function aceLeaderHintHtml(row,player,name){
     // Visual-only projected Aces leader, never a bet winner or the O/U side.
@@ -3149,7 +3166,7 @@
     return '<div class="insight-radar-head"><div><h3>'+escapeHtml(lcopy('Player radar','Radar hráčov','Radar hráčů'))+'</h3></div><div class="insight-radar-legend"><span><i class="legend-dot player-1"></i>'+escapeHtml(match.p1)+'</span><span><i class="legend-dot player-2"></i>'+escapeHtml(match.p2)+'</span></div></div><svg class="insight-radar-svg" viewBox="0 0 340 340" role="img" aria-label="Player comparison radar chart">'+grids.join('')+axes+'<polygon points="'+p2Polygon+'" class="insight-radar-area player-2"></polygon><polygon points="'+p1Polygon+'" class="insight-radar-area player-1"></polygon></svg>';
   }
   function insightSummaryCards(row,tab){
-    const match=normalize(row),stats1=playerInsightStats(row,1),stats2=playerInsightStats(row,2);const probability=marketProbability(row);const line=apiMarketLine(row),odds=Number(row?.odds??row?.betting?.odds),ev=Number(row?.expected_value??row?.betting?.expected_value);
+    const match=normalize(row),stats1=playerInsightStats(row,1),stats2=playerInsightStats(row,2);const probability=marketProbability(row);const line=apiMarketLine(row),odds=winnerDisplayOdds(row),ev=Number(row?.expected_value??row?.betting?.expected_value);
     const lineValue=tab==='ace'||tab==='double_faults'||tab==='games'?(Number.isFinite(line)?line.toFixed(1):'—'):(Number.isFinite(odds)?odds.toFixed(2):'—');
     const marketLabel=tab==='value'?lcopy('Close market','Trh','Trh'):tab==='ace'?lcopy('Aces line','Hranica es','Hranica es'):tab==='double_faults'?lcopy('Double faults line','Hranica dvojchýb','Hranice dvojchyb'):tab==='games'?lcopy('Games line','Hranica gemov','Hranice gemů'):lcopy('Odds','Kurz','Kurz');
     const winnerTab=['daily','top','prime','value'].includes(tab);
@@ -3229,7 +3246,7 @@
     if(Number.isFinite(d.p1Surface)&&d.p1Surface>0)surfaceParts.push(`${d.p1Name} ${Math.trunc(d.p1Surface)}`);
     if(Number.isFinite(d.p2Surface)&&d.p2Surface>0)surfaceParts.push(`${d.p2Name} ${Math.trunc(d.p2Surface)}`);
     if(surfaceParts.length)metrics.push(metric(lcopy('Surface samples','Vzorka na povrchu','Vzorek na povrchu'),surfaceParts.join(' · '),true));
-    return `<div class="match-detail-shell ace-detail-shell"><header class="match-detail-head"><div><div class="dialog-eyebrow">${escapeHtml(d.market.toUpperCase())} · ${escapeHtml(match.tour)} · ${escapeHtml(match.tournament)}</div><h2>${escapeHtml(match.p1)} <span>vs</span> ${escapeHtml(match.p2)}</h2></div></header><div class="ace-detail-pick"><div><small>${escapeHtml(d.market)}</small><strong>${escapeHtml(d.selectedName)}${aceLeaderHintHtml(row,row?.player1,d.selectedName)||aceLeaderHintHtml(row,row?.player2,d.selectedName)}</strong></div><div class="ace-detail-main"><b>${escapeHtml(d.projection.toFixed(2))}</b><small>${escapeHtml(lcopy('prediction','predikcia','predikce'))}</small></div></div><div class="ace-detail-grid">${metrics.filter(Boolean).join('')}</div><p class="ace-detail-note">${escapeHtml(lcopy('Only verified Aces / Double Faults projection data are shown here. Missing serve or return statistics are intentionally hidden.','Zobrazujeme iba overené projekčné dáta pre esá a dvojchyby. Chýbajúce štatistiky podania alebo returnu zámerne nezobrazujeme.','Zobrazujeme pouze ověřená projekční data pro esa a dvojchyby. Chybějící statistiky podání nebo returnu záměrně nezobrazujeme.'))}</p><div class="dialog-meta"><span>${escapeHtml(String(match.surface||'').replaceAll('_',' '))}</span><span>${fmtDate(match.date)} · ${fmtTime(match.date)}</span><span>${escapeHtml(String(row?.projection_source||'historical_event_statistics').replaceAll('_',' '))}</span></div></div>`;
+    return `<div class="match-detail-shell ace-detail-shell"><header class="match-detail-head"><div><div class="dialog-eyebrow">${escapeHtml(d.market.toUpperCase())} · ${escapeHtml(match.tour)} · ${escapeHtml(match.tournament)}</div><h2>${escapeHtml(match.p1)} <span>vs</span> ${escapeHtml(match.p2)}</h2></div></header><div class="ace-detail-pick"><div><small>${escapeHtml(d.market)}</small><strong>${escapeHtml(d.selectedName)}${aceLeaderHintHtml(row,row?.player1,d.selectedName)||aceLeaderHintHtml(row,row?.player2,d.selectedName)}</strong></div><div class="ace-detail-main"><b>${escapeHtml(d.projection.toFixed(2))}</b><small>${escapeHtml(lcopy('prediction','predikcia','predikce'))}</small></div></div><div class="ace-detail-grid">${metrics.filter(Boolean).join('')}</div><p class="ace-detail-note">${escapeHtml(lcopy('Only verified Aces / Double Faults projection data are shown here. Missing serve or return statistics are intentionally hidden.','Zobrazujeme iba overené projekčné dáta pre esá a dvojchyby. Chýbajúce štatistiky podania alebo returnu zámerne nezobrazujeme.','Zobrazujeme pouze ověřená projekční data pro esa a dvojchyby. Chybějící statistiky podání nebo returnu záměrně nezobrazujeme.'))}</p>${tennisProjectionCardLabels(row)}<div class="dialog-meta"><span>${escapeHtml(String(match.surface||'').replaceAll('_',' '))}</span><span>${fmtDate(match.date)} · ${fmtTime(match.date)}</span><span>${escapeHtml(String(row?.projection_source||'historical_event_statistics').replaceAll('_',' '))}</span></div></div>`;
   }
   function openAceProjection(row){
     if(!aceProjectionDetailAvailable(row))return;
@@ -3599,6 +3616,22 @@
     const value=stableAceDisplayOdds(row);
     return Number.isFinite(value)?{value:value.toFixed(2),label:lcopy('BlinQ odds','BlinQ kurz','BlinQ kurz')}:null;
   }
+  function tennisProjectionCardLabels(row){
+    if(state.ui?.presentation_flags?.tennis_projection_labels_v1!==true)return '';
+    const market=String(row?.market||row?.projection_metric||'').toLowerCase();
+    const labels=[];
+    // The three-way Pulse contract sells the draw separately: do not promise
+    // a refund there. The copy describes the existing settlement only.
+    if(market==='most_aces'&&row?.price_contract==='player_superiority'){
+      const threeWay=row?.odds_contract_version==='most_aces_pulse_3way_v1';
+      labels.push(threeWay?lcopy('Draw loses','Remíza prehráva','Remíza prohrává'):
+        lcopy('Draw does not lose','Remíza neprehráva','Remíza neprohrává'));
+    }
+    const local=Boolean(localAceOfferDisplayPrice(row)||localAceOuModelBand(row))
+      ||Number.isFinite(verifiedFrozenMostAcesLocalOdds(row))||authenticAceWinnerProjection(row);
+    if(local)labels.push(lcopy('Statistical prediction, not bookmaker odds','Štatistická predikcia, nie kurz stávkovej','Statistická predikce, ne kurz sázkové kanceláře'));
+    return labels.map(text=>'<small class="tennis-projection-label">'+escapeHtml(publicText(text))+'</small>').join('');
+  }
   function projectionOddsHtml(row){
     const odds=[row?.odds,row?.betting?.odds].map(value=>firstFinite(value)).find(value=>Number.isFinite(value)&&value>1);
     const realOddsText=Number.isFinite(odds)&&odds>1?odds.toFixed(2):'—';
@@ -3619,14 +3652,40 @@
   // A pick issued after the morning offer (≈06:00 Bratislava) was added by a
   // later refresh. Earliest publication time of the row decides; no time, no badge.
   function addedAfterMorning(row){
+    if(row?.winner_wave)return row.added===true||row.winner_wave.wave===2;
     const times=(Array.isArray(row?.market_publications)?row.market_publications:[])
       .map(item=>Date.parse(String(item?.issued_at||''))).filter(Number.isFinite);
     if(!times.length)return false;
     const hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Bratislava',hour:'2-digit',hourCycle:'h23'}).format(new Date(Math.min(...times))));
     return Number.isFinite(hour)&&(hour>=7||hour<5);
   }
-  function addedBadgeText(){
+  function addedBadgeText(row=null){
+    if(row?.winner_wave){
+      const stamp=row.winner_wave.wave===2?row.winner_wave.captured_at:row.added_at;
+      return [lcopy('Added','Doplnené','Doplněno'),stamp?fmtTime(stamp):''].filter(Boolean).join(' ');
+    }
     return lcopy('ADDED','DOPLNENÉ','DOPLNĚNO');
+  }
+  function winnerDisplayOdds(row){
+    if(!row?.winner_wave)return Number(row?.odds??row?.betting?.odds);
+    const odds=row.winner_wave.odds;
+    return Number.isFinite(odds)&&odds>1?odds:NaN;
+  }
+  function winnerWaveNote(row){
+    if(!row?.winner_wave||row.runtime_match_started===true||!(Date.parse(row.scheduled_at)>Date.now()))return '';
+    if(!Number.isFinite(winnerDisplayOdds(row)))return lcopy('Odds not listed yet','Kurz zatiaľ nevypísaný','Kurz zatím nevypsaný');
+    return addedAfterMorning(row)?addedBadgeText(row):'';
+  }
+  function winnerWaveDetail(row){
+    const wave=row?.winner_wave;
+    if(!wave)return '';
+    const price=odds=>Number.isFinite(odds)&&odds>1?odds.toFixed(2):lcopy('No odds','Bez kurzu','Bez kurzu');
+    const line=(label,probability,odds)=>`<p><span>${escapeHtml(label)}</span><strong>${escapeHtml(pct(probability))} · ${escapeHtml(price(odds))}</strong></p>`;
+    const label=row.added===true?lcopy('At issue','Pri vydaní','Při vydání'):lcopy('Morning','Ráno','Ráno');
+    const note=winnerWaveNote(row);
+    const latest=wave.wave===2?line(label,wave.issued_probability,wave.issued_odds):'';
+    const current=line(note||lcopy('At issue','Pri vydaní','Při vydání'),wave.probability,wave.odds);
+    return `<section class="winner-wave-detail">${latest}${current}</section>`;
   }
   function dailyHubRow(row,tab,active=false,index=0){
     const sourceTab=tab==='see_all'?String(row?._hub_source||''):tab;
@@ -3645,14 +3704,14 @@
       :uncertain
       ?`<span class="hub-time-stack"><strong>${escapeHtml(fmtTime(scheduled))}</strong><small>${escapeHtml(fmtCompactDate(scheduled))}</small><em class="hub-offer-status">${escapeHtml(lcopy('TIME UNCONFIRMED','ČAS SA OVERUJE','ČAS SE OVĚŘUJE'))}</em></span>`
       :addedAfterMorning(row)
-      ?`<span class="hub-time-stack"><strong>${escapeHtml(fmtTime(scheduled))}</strong><small>${escapeHtml(fmtCompactDate(scheduled))}</small><em class="hub-offer-status is-added">${escapeHtml(addedBadgeText())}</em></span>`
+      ?`<span class="hub-time-stack"><strong>${escapeHtml(fmtTime(scheduled))}</strong><small>${escapeHtml(fmtCompactDate(scheduled))}</small><em class="hub-offer-status is-added">${escapeHtml(addedBadgeText(row))}</em></span>`
       :timeDateHtml(scheduled);
     // The mobile tournament metadata mirrors the provider-verified status.
     // The desktop time cell keeps its existing status; no clock-derived STARTED state.
     const mobileStatus=started
       ?`<span class="hub-mobile-started is-started">${escapeHtml(lcopy('STARTED','ZAČATÉ','ZAHÁJENO'))}</span>`
       :uncertain?`<span class="hub-mobile-started is-uncertain">${escapeHtml(lcopy('CHECKING TIME','OVERUJE SA','OVĚŘUJE SE'))}</span>`
-      :addedAfterMorning(row)?`<span class="hub-mobile-started is-added">${escapeHtml(addedBadgeText())}</span>`:'';
+      :addedAfterMorning(row)?`<span class="hub-mobile-started is-added">${escapeHtml(addedBadgeText(row))}</span>`:'';
     const mobileTournament=mobileStatus?tournament.replace('</small>',mobileStatus+'</small>'):tournament;
     const leading=`<td class="hub-rank">${index+1}</td><td class="hub-time">${timeHtml}</td><td class="hub-tournament-cell">${mobileTournament}</td><td class="hub-match-cell">${dailyHubMatch(row)}</td>`;
     if(sourceTab==='games'||sourceTab==='sets'){
@@ -3670,12 +3729,13 @@
       const action=aceProjectionDetailAvailable(row)?`<button class="hub-detail hub-projection-detail" type="button" data-ace-projection aria-label="${escapeHtml(lcopy('Aces prediction','Predikcia es','Predikce es'))}">${escapeHtml(lcopy('Detail','Detail','Detail'))}</button>`:'';
       const oddsHtml=projectionOddsHtml(row),projectionText=Number.isFinite(projection)?projection.toFixed(2):'—',projectionUnit=lcopy('projection','projekcia','projekce');
       if(tab==='see_all'){
-        return `<tr${rowClass} data-hub-event="${key}" data-hub-market="${escapeHtml(sourceTab)}">${leading}<td class="hub-pick">${hubPredictionHtml(sourceTab,pick,market||(sourceTab==='double_faults'?'DVOJCHYBY':'ACES'))}</td><td class="hub-odds hub-number-cell">${oddsHtml}</td><td class="hub-seeall-model-cell">${hubSeeAllProjectionHtml(projectionText,projectionUnit,confidence,row)}</td><td class="hub-action-cell hub-optional-action">${action}</td></tr>`;
+        return `<tr${rowClass} data-hub-event="${key}" data-hub-market="${escapeHtml(sourceTab)}">${leading}<td class="hub-pick">${hubPredictionHtml(sourceTab,pick,market||(sourceTab==='double_faults'?'DVOJCHYBY':'ACES'),tennisProjectionCardLabels(row))}</td><td class="hub-odds hub-number-cell">${oddsHtml}</td><td class="hub-seeall-model-cell">${hubSeeAllProjectionHtml(projectionText,projectionUnit,confidence,row)}</td><td class="hub-action-cell hub-optional-action">${action}</td></tr>`;
       }
-      return `<tr${rowClass} data-hub-event="${key}" data-hub-market="${escapeHtml(sourceTab)}">${leading}<td class="hub-pick">${hubPredictionHtml(sourceTab,pick,market||(sourceTab==='double_faults'?'DVOJCHYBY':'ACES'))}</td><td class="hub-odds hub-number-cell">${oddsHtml}</td><td class="hub-odds hub-number-cell">${hubNumberHtml(projectionText,projectionUnit)}</td><td class="hub-confidence-cell">${hubConfidenceHtml(confidence,row)}</td><td class="hub-action-cell hub-mobile-only">${action}</td></tr>`;
+      return `<tr${rowClass} data-hub-event="${key}" data-hub-market="${escapeHtml(sourceTab)}">${leading}<td class="hub-pick">${hubPredictionHtml(sourceTab,pick,market||(sourceTab==='double_faults'?'DVOJCHYBY':'ACES'),tennisProjectionCardLabels(row))}</td><td class="hub-odds hub-number-cell">${oddsHtml}</td><td class="hub-odds hub-number-cell">${hubNumberHtml(projectionText,projectionUnit)}</td><td class="hub-confidence-cell">${hubConfidenceHtml(confidence,row)}</td><td class="hub-action-cell hub-mobile-only">${action}</td></tr>`;
     }
-    const probability=marketProbability(row),odds=Number(row?.odds??row?.betting?.odds),pick=modelPickName(row);
-    const base=`${leading}<td class="hub-pick">${hubPredictionHtml(sourceTab,pick)}</td><td class="hub-odds hub-number-cell">${hubNumberHtml(Number.isFinite(odds)?odds.toFixed(2):'—',lcopy('odds','kurz','kurz'),skMarks(row))}</td><td class="hub-confidence-cell">${hubConfidenceHtml(probability,row)}</td>`;
+    const probability=marketProbability(row),odds=winnerDisplayOdds(row),pick=modelPickName(row);
+    const missing=row?.winner_wave&&!Number.isFinite(odds)?winnerWaveNote(row):'';
+    const base=`${leading}<td class="hub-pick">${hubPredictionHtml(sourceTab,pick)}${missing?'<small class="winner-wave-note">'+escapeHtml(missing)+'</small>':''}</td><td class="hub-odds hub-number-cell">${hubNumberHtml(Number.isFinite(odds)?odds.toFixed(2):'—',lcopy('odds','kurz','kurz'),skMarks(row))}</td><td class="hub-confidence-cell">${hubConfidenceHtml(probability,row)}</td>`;
     if(tab==='value'){
       return `<tr${rowClass} data-hub-event="${key}">${base}<td class="hub-action-cell">${hubMatchDetailButtonHtml()}</td></tr>`;
     }
@@ -3788,6 +3848,7 @@
     return {sourceRows,rows,ent,includedButUnavailable,preview,allCount,canExpand,slotStates,entries,visibleUnlocked};
   }
   function dailyHubVisibleCount(tab,cfg,plan){
+    if(tab==='acca_triple')return dailyHubRows(tab).length;
     if(dailyHubIsComingSoon(tab))return 0;
     const ent=dailyHubEntitlement(tab);
     if(tab==='see_all'&&String(ent.display_state||'').toLowerCase()==='blurred')return 0;
@@ -4057,6 +4118,7 @@
     rail.scrollLeft=scroll;rail.onscroll=updateDailyHubTabCue;requestAnimationFrame(updateDailyHubTabCue);
   }
   function renderTT(){
+    resetAccaHub();
     closeTTDetails();loadTT();renderTTTabs();renderTTKpis();
     const labels=dailyHubColumns('value').slice(),keys=dailyHubColumnKeys('value');
     $('dailyHubHead').innerHTML='<tr>'+labels.map((v,i)=>'<th class="hub-head-'+keys[i]+'">'+escapeHtml(v)+'</th>').join('')+'</tr>';
@@ -4339,6 +4401,7 @@
     if(hbVisible())renderHB();else if(hbResultsVisible())renderRoute('results');else if(state.route==='admin'&&state.adminTab==='hbkpi')rerenderAdmin();
   }
   function renderHB(){
+    resetAccaHub();
     closeTTDetails();loadHB();
     const cards=hbVisibleCards();
     if(!cards.includes(hbView)||hbLocked(hbView))hbView=cards.find(id=>!hbLocked(id))||cards[0]||'';
@@ -4422,10 +4485,15 @@
     return `<button type="button" role="tab" class="daily-hub-tab${on?' active':''}${locked?' is-locked':''}" aria-selected="${on}" data-${attr}-view="${id}"${locked?` data-upgrade-plan="${escapeHtml(plan)}" data-upgrade-section="${escapeHtml(label)}"`:''}><span class="daily-hub-tab-copy"><span>${escapeHtml(label)}</span></span>${locked?'<i class="hub-tab-lock" aria-hidden="true"><svg viewBox="0 0 20 20"><rect x="4" y="8" width="12" height="9" rx="2"/><path d="M6.5 8V5a3.5 3.5 0 0 1 7 0v3"/></svg></i>':''}${n?`<b class="daily-hub-count">${n}</b>`:''}</button>`;
   }
 
+  function resetAccaHub(){
+    $('accaHubTicket')?.remove();
+    $('dailyHubBody')?.closest('.table-scroller')?.classList.remove('acca-table-hidden');
+  }
   function renderDailyHub(){
-    const host=$('dailyHub'); if(!host)return; wireDailyHub();
+    const host=$('dailyHub'); if(!host)return; wireDailyHub();resetAccaHub();
     const cfg=dailyHubConfig(); host.hidden=cfg.enabled===false; if(host.hidden)return;
     const tabs=orderedDailyHubTabs();
+    if(accaAdminVisible())tabs.splice(tabs.indexOf('daily')+1,0,'acca_triple');
     if(!tabs.includes(state.dailyHubTab))state.dailyHubTab='daily';
     const plan=accountPlan();
     const visibleTabs=tabs.filter(tab=>dailyHubEntitlement(tab).enabled!==false);
@@ -4462,6 +4530,16 @@
       if(tournamentSelect)tournamentSelect.parentElement.hidden=true;
       const insight=$('dailyHubInsightBoard');if(insight)insight.hidden=true;
       if(ttSelected)renderTT();else renderHB();return;
+    }
+    if(tab==='acca_triple'){
+      head.innerHTML='';body.innerHTML='';
+      const scroller=body.closest('.table-scroller'),ticketHost=document.createElement('div');
+      ticketHost.id='accaHubTicket';ticketHost.className='acca-hub-ticket';
+      ticketHost.innerHTML=dailyHubRows(tab).map(accaTicketHtml).join('');
+      scroller?.classList.add('acca-table-hidden');scroller?.after(ticketHost);
+      if(empty){empty.hidden=dailyHubRows(tab).length>0;empty.textContent=empty.hidden?'':lcopy('No qualifying ticket','Žiadny kvalifikovaný tiket','Žádný kvalifikovaný tiket');}
+      if(expand)expand.hidden=true;if(tournamentSelect)tournamentSelect.parentElement.hidden=true;
+      const insight=$('dailyHubInsightBoard');if(insight)insight.hidden=true;return;
     }
     if(dailyHubIsComingSoon(tab)){
       head.innerHTML=''; body.innerHTML='';
@@ -4538,7 +4616,7 @@
 
   function marketPreviewCard(row,key,index=0,locked=false,compact=false){
     if(locked)return lockedPickCard(key,index);
-    const p1=row?.player1||{},p2=row?.player2||{};const probability=marketProbability(row);let pick=row?.pick||row?.selection||row?.prediction||'—';const odds=['aces','most_aces'].includes(row?.market)?NaN:Number(row?.odds);
+    const p1=row?.player1||{},p2=row?.player2||{};const probability=marketProbability(row);let pick=row?.pick||row?.selection||row?.prediction||'—';const odds=['aces','most_aces'].includes(row?.market)?NaN:row?.winner_wave?winnerDisplayOdds(row):Number(row?.odds);
     const acesPrice=aceOfferPrice(row);
     const projection=Number(row?.projection),opponentProjection=Number(row?.opponent_projection),projectionGap=Number(row?.projection_gap),projectionConfidence=Number(row?.projection_confidence);const samples=row?.projection_samples||{};const projectionOnly=(row?.price_status==='projection_only'||(key==='ace'&&row?.market==='aces'&&row?.ui_local_ace_ou_line!=null))&&Number.isFinite(projection);
     let badge='',mainValue='—',confidenceClass='low',pickLabel=publicText(key==='prime'?'LOCKS Prediction':key==='value'?'Value Prediction':key==='ace'?'Ace / DF Prediction':key==='sg'?'Set / Game Prediction':'TOP Prediction'),note='',metrics=[];
@@ -4578,9 +4656,11 @@
     const p1Photo=playerPhotoSource(row,p1,'player1'),p2Photo=playerPhotoSource(row,p2,'player2');const avatar=(player,side)=>sideAvatarHtml(row,player,side,'player-avatar');const p1Name=p1.name||row?.player1_name||'Player 1',p2Name=p2.name||row?.player2_name||'Player 2';
     const metricHtml=metrics.map(([label,value,marks])=>{const raw=String(value??'');const tone=raw.trim().startsWith('+')?' metric-positive':raw.trim().startsWith('-')?' metric-negative':'';return `<span class="card-metric${tone}"><small>${escapeHtml(label)}</small><strong>${escapeHtml(raw)}${skMarksHtml(marks)}</strong></span>`}).join('');
     const footer=`<div class="card-metrics-bar match-kpi-bar">${metricHtml}</div><div class="card-link-row"><button class="card-more-link" type="button" data-route="${escapeHtml(key)}">${escapeHtml(publicText('See more →'))}</button></div>`;
+    if(row?.winner_wave&&winnerWaveNote(row))pickLabel+=' · '+winnerWaveNote(row);
     const optionalNote=note&&!compact?`<div class="market-card-note">${escapeHtml(note)}</div>`:'';
+    const projectionLabels=key==='ace'?tennisProjectionCardLabels(row):'';
     const tournamentMeta=tournamentDisplayMeta(row);
-    return `<article class="prediction-card featured market-card match-card-v3${projectionOnly?' projection-card':''}${compact?' dashboard-preview-card':''}"><div class="card-meta match-card-meta"><span class="tour match-card-tournament">${tournamentVisual(row)}<span class="match-card-tournament-copy"><b>${escapeHtml(tournamentMeta.name)}</b>${tournamentMeta.location?`<small>${escapeHtml(tournamentMeta.location)}</small>`:''}</span></span><span class="time">${timeDateHtml(row?.scheduled_at||row?.date,'card-time-stack')}</span><span class="surface">${escapeHtml(String(row?.surface||key).replaceAll('_',' ').toUpperCase())}</span></div><div class="players-row match-players-row"><div class="player">${avatar(p1,'player1')}<strong class="player-name">${escapeHtml(p1Name)}${aceLeaderHintHtml(row,p1,p1Name)}</strong><small class="player-rank">${playerMetaHtml(p1.rank,p1.country_code,row?.tour)}</small></div><div class="vs match-vs">VS</div><div class="player">${avatar(p2,'player2')}<strong class="player-name">${escapeHtml(p2Name)}${aceLeaderHintHtml(row,p2,p2Name)}</strong><small class="player-rank">${playerMetaHtml(p2.rank,p2.country_code,row?.tour)}</small></div></div><div class="pick-row match-pick-row"><div class="pick-copy"><small>${escapeHtml(pickLabel)}</small><strong class="pick-name">${escapeHtml(pick)}</strong></div><div class="pick-score"><div class="probability">${mainValue}</div><span class="confidence ${confidenceClass}">${escapeHtml(badge)}</span></div></div>${optionalNote}${footer}</article>`;
+    return `<article class="prediction-card featured market-card match-card-v3${projectionOnly?' projection-card':''}${compact?' dashboard-preview-card':''}"><div class="card-meta match-card-meta"><span class="tour match-card-tournament">${tournamentVisual(row)}<span class="match-card-tournament-copy"><b>${escapeHtml(tournamentMeta.name)}</b>${tournamentMeta.location?`<small>${escapeHtml(tournamentMeta.location)}</small>`:''}</span></span><span class="time">${timeDateHtml(row?.scheduled_at||row?.date,'card-time-stack')}</span><span class="surface">${escapeHtml(String(row?.surface||key).replaceAll('_',' ').toUpperCase())}</span></div><div class="players-row match-players-row"><div class="player">${avatar(p1,'player1')}<strong class="player-name">${escapeHtml(p1Name)}${aceLeaderHintHtml(row,p1,p1Name)}</strong><small class="player-rank">${playerMetaHtml(p1.rank,p1.country_code,row?.tour)}</small></div><div class="vs match-vs">VS</div><div class="player">${avatar(p2,'player2')}<strong class="player-name">${escapeHtml(p2Name)}${aceLeaderHintHtml(row,p2,p2Name)}</strong><small class="player-rank">${playerMetaHtml(p2.rank,p2.country_code,row?.tour)}</small></div></div><div class="pick-row match-pick-row"><div class="pick-copy"><small>${escapeHtml(pickLabel)}</small><strong class="pick-name">${escapeHtml(pick)}</strong></div><div class="pick-score"><div class="probability">${mainValue}</div><span class="confidence ${confidenceClass}">${escapeHtml(badge)}</span></div></div>${optionalNote}${projectionLabels}${footer}</article>`;
   }
 
   function renderMarketSection(key,hostId,emptyText){
@@ -4619,6 +4699,10 @@
     card.querySelector('.tour').textContent=`${m.tour} ${m.tournament}${m.round?` · ${offerRoundLabel(m.round)}`:''}`;card.querySelector('.time').innerHTML=timeDateHtml(m.date,'card-time-stack');card.querySelector('.surface').textContent=String(m.surface).replaceAll('_',' ').toUpperCase();
     setPlayerIdentity(card.querySelector('.player-a'),m.p1,m.p1Rank,m.p1Country,m.p1Photo,m.tour);setPlayerIdentity(card.querySelector('.player-b'),m.p2,m.p2Rank,m.p2Country,m.p2Photo,m.tour);
     const depth=card.querySelector('.data-depth-row');if(depth){const label=dataDepthLabel(m);depth.textContent=label;depth.hidden=!label;}
+    if(m.raw?.winner_wave&&winnerWaveNote(m.raw)){
+      const mark=document.createElement('small');mark.className='winner-wave-note';mark.textContent=winnerWaveNote(m.raw);
+      card.querySelector('.pick-name').after(mark);
+    }
     card.querySelector('.pick-name').textContent=m.pick;card.querySelector('.probability').textContent=pct(m.probability);
     const conf=card.querySelector('.confidence');conf.textContent=confidenceLabel(m.confidence);conf.classList.add(m.confidence);
     const bettingRow=card.querySelector('.betting-row');if(bettingRow){bettingRow.hidden=false;const oddsNode=card.querySelector('.betting-odds'),dataNode=card.querySelector('.betting-data'),surfaceNode=card.querySelector('.betting-surface'),formNode=card.querySelector('.betting-form');if(oddsNode)oddsNode.innerHTML=`<small>${escapeHtml(publicText('Odds'))}</small><strong>${Number.isFinite(m.odds)&&m.odds>1?m.odds.toFixed(2):'—'}</strong>`;if(dataNode)dataNode.innerHTML=`<small>${escapeHtml(lcopy('History','História','Historie'))}</small><strong>${escapeHtml(dataDepthMetric(m.raw||m))}</strong>`;if(surfaceNode)surfaceNode.innerHTML=`<small>${escapeHtml(publicText('Surface'))}</small><strong>${escapeHtml(surfaceSampleLabel(m.raw||m))}</strong>`;if(formNode)formNode.innerHTML=`<small>${escapeHtml(lcopy('Form','Forma','Forma'))}</small><strong>${escapeHtml(publicFormLabel(m.raw||m,m.pickId))}</strong>`;}
@@ -4720,7 +4804,7 @@
       radar:lcopy('Winner model','Model víťaza','Model vítěze'),
       history:lcopy('History / H2H','História / H2H','Historie / H2H')
     };
-    const overview=`<div class="match-detail-overview">${winnerWhyBlinqHtml(row,tab)}<div class="dialog-duel-grid">${insightPlayerCard(row,1)}${insightPlayerCard(row,2)}</div><div class="match-overview-context">${renderMotivationPanel(row)}${renderMatchMarketTrend(row)}</div></div>`;
+    const overview=`<div class="match-detail-overview">${winnerWhyBlinqHtml(row,tab)}${winnerWaveDetail(row)}<div class="dialog-duel-grid">${insightPlayerCard(row,1)}${insightPlayerCard(row,2)}</div><div class="match-overview-context">${renderMotivationPanel(row)}${renderMatchMarketTrend(row)}${tennisReceiptUiEnabled()&&Array.isArray(row.market_publications)?row.market_publications.map(p=>tennisMovementNotice(p)+tennisReceiptDetail(p)).join(''): ''}</div></div>`;
     const statistics=matchDetailSectionAllowed('statistics')?`<div class="match-detail-statistics">${renderMatchStatsPanel(row)}</div>`:matchDetailLockHtml('statistics',labels.statistics);
     const radar=matchDetailSectionAllowed('radar')?`<div class="match-detail-radar"><div class="dialog-section dialog-radar-wrap">${renderRadarComparison(row)}<p class="match-detail-note">${escapeHtml(lcopy('Radar axes use a comparison scale of 0–100, not win probabilities.','Osi radaru používajú porovnávaciu škálu 0–100. Nejde o pravdepodobnosti výhry.','Osy radaru používají srovnávací škálu 0–100. Nejde o pravděpodobnosti výhry.'))}</p></div><div class="dialog-section match-model-signals"><h3>${escapeHtml(lcopy('Winner model signals','Signály modelu víťaza','Signály modelu vítěze'))}</h3>${signalRows}</div></div>`:matchDetailLockHtml('radar',labels.radar);
     const history=matchDetailSectionAllowed('history')?`<div class="match-detail-history">${renderMatchHistoryPanel(row)}</div>`:matchDetailLockHtml('history',labels.history);
@@ -4800,6 +4884,11 @@
     predictions:['TENISOVÁ ANALYTIKA','Přehled','Denní predikce, klíčové modelové signály a aktuální BlinQ analytika.'],prime:['LOCKS','LOCKS','Nejjistější tipy dne'],top_daily:['NEJSILNĚJŠÍ SIGNÁLY','TOP','Nejsilnější denní predikce seřazené podle pravděpodobnosti modelu a kvality dat.'],value:['MODEL VALUE','Value','Predikce se zvýšenou modelovou hodnotou a příznivým poměrem rizika a ceny.'],doubles:['ČTYŘHRA','Čtyřhra','Samostatný model čtyřhry a inteligence dvojic/týmů.'],ace:['ESA + DVOJCHYBY','Esa','Nejlepší predikce pro esa a dvojchyby.'],sg:['SETY + HRY','Sety / hry','Nejlepší predikce pro sety a počet her.'],results:['VYHODNOCENÉ PREDIKCE','Výsledky','Vyhodnocené predikce, úspěšnost, ROI, jednotky a související statistiky výkonu.'],compare:['POROVNÁVAČ','Porovnat hráče','Vyber dva hráče, povrch a maximální počet setů. BlinQ porovná jejich aktuální modelový profil.'],account:['BLINQ ČLENSTVÍ','Účet','Profil, zabezpečení, členství a přístup.'],how_blinq_works:['INFO','Jak funguje BlinQ','Jak BlinQ mění point-in-time tenisová data na pravděpodobnosti.'],methodology:['INFO','Metodika','Principy, které udržují predikce point-in-time a auditovatelné.'],model_data:['INFO','Model a data','Co publikovaný feed ukazuje o datech a stavu modelu.'],faq:['INFO','FAQ','Nejčastější otázky o pravděpodobnostech, výsledcích a výstupu modelu.'],responsible_use:['INFO','Zodpovědné používání','Pravděpodobnosti používej jako informaci, nikdy ne jako záruku.'],terms:['LEGAL','Podmínky používání','Pravidla používání služby BlinQ.'],privacy:['LEGAL','Ochrana soukromí','Jak BlinQ pracuje s údaji uživatelů.'],cookies:['LEGAL','Cookies','Nezbytné úložiště, preference a analytika.']
   };
   const routeMeta=locale==='sk'?{...routeMetaEn,...routeMetaSk}:locale==='cz'?{...routeMetaEn,...routeMetaCz}:routeMetaEn;
+  function routePresentationMeta(route){
+    const base=routeMeta[route];
+    if(route!=='compare'||!smallUiLeftoversEnabled())return base;
+    return [base[0],({sk:'Porovnávač',cz:'Porovnávač',en:'Comparator',de:'Vergleich',pl:'Porównywarka',hu:'Összehasonlító'})[locale]||'Comparator',base[2]];
+  }
   routeMeta.bracket=['',lcopy('Tournament draw','Pavúk turnaja','Pavouk turnaje'),''];
   document.querySelector('.reference-navigation [data-route="results"]')?.insertAdjacentHTML('afterend',`
     <a href="#bracket" data-route="bracket" class="nav-icon-link nav-icon-bracket" data-nav-tooltip="${routeMeta.bracket[1]}" aria-label="${routeMeta.bracket[1]}">
@@ -4928,7 +5017,7 @@
     const nav=$('mobileTabs')?.getBoundingClientRect(),fixed=nav?.height&&getComputedStyle($('mobileTabs')).position==='fixed';
     bar.style.setProperty('--preview-nav',fixed?`${Math.max(0,Math.round(innerHeight-nav.top))}px`:'0px');
   }
-  function setRoute(route,push=true){ ttSelected=route==='tt'||(route==='predictions'&&!push&&location.hash==='#tt');ttResultsOn=route==='resultstt'||(route==='results'&&!push&&location.hash==='#resultstt');hbSelected=route==='handball'||(route==='predictions'&&!push&&location.hash==='#handball');hbResultsOn=route==='resultshandball'||(route==='results'&&!push&&location.hash==='#resultshandball');if(route==='handball')route='predictions';if(route==='resultshandball'){route='results';hbResultsPage=0;}if(route==='tt')route='predictions';if(route==='resultstt'){route='results';ttResultsPage=0;} if(route!=='admin'&&state.route==='admin')document.querySelector('blinq-quotas')?.remove(); if(route==='top200')route='predictions'; if(!routeMeta[route]) route='predictions'; if(route==='results'&&!resultsAccessAllowed()){const source=document.querySelector('.reference-navigation [data-route="results"]')||document.querySelector('#mobileTabs [data-route="results"]')||document.body;const plan=firstResultsUnlockPlan();showAccessHint(source,plan,lcopy('Results','Výsledky','Výsledky'),true);if(['#results','#resultstt','#resultshandball'].includes(location.hash))history.replaceState(null,'','#predictions');route='predictions';} if(route==='admin'&&!isAdminAccount()) route='predictions'; document.body.classList.toggle('blinq-home',route==='predictions'); document.body.classList.toggle('blinq-admin',route==='admin'); document.body.classList.toggle('blinq-route',route!=='predictions'&&route!=='admin'); document.body.classList.toggle('blinq-compare',route==='compare'); const section=dashboardSectionKeys.includes(route)?dashboardSectionConfig(route):null; if(section&&route!=='predictions'&&route!=='results'&&elementAccess(section.sidebar_element)!=='active'&&state.route!=='admin'){const source=document.querySelector(`[data-route="${CSS.escape(route)}"]`)||document.body;showAccessHint(source,firstUnlockPlan(route,0,true),section.label||route,true);route='predictions';} if(route==='admin'&&state.previewPlan){state.previewPlan=null;refreshLevelPreview();} const routeChanged=state.route!==route;state.route=route;renderCookieConsent(false);if(routeChanged)state.page=0;const meta=routeMeta[route]; const overview=route==='predictions'; const routeHeading=$('routeHeading'); if(routeHeading) routeHeading.hidden=overview; const pageEyebrow=$('pageEyebrow'),pageSubtitle=$('pageSubtitle'); if(pageEyebrow){pageEyebrow.textContent=meta[0];pageEyebrow.hidden=route==='results'||route==='compare';} $('pageTitle').textContent=meta[1]; if(pageSubtitle){pageSubtitle.textContent=meta[2];pageSubtitle.hidden=route==='results'||route==='compare';} const topbar=document.querySelector('.dashboard-topbar'); if(topbar) topbar.classList.toggle('overview-mode',overview); $('predictionsView').hidden=!overview; $('routePanel').hidden=overview; const prepared=state._feedShellJustRendered===true;state._feedShellJustRendered=false; if(!prepared)renderNavigation(); if(overview){renderPredictions();if(!prepared)renderMarketSections();renderDailyHub();if(!prepared)renderDashboardResultsPreview();applyAccessStates();} else renderRoute(route); const hash=route==='results'&&ttResultsOn?'resultstt':hbResultsVisible()?'resultshandball':hbVisible()?'handball':route;if(push&&location.hash!==`#${hash}`) history.pushState(null,'',`#${hash}`); window.BlinqUI.routeChanged(route,push,ttSelected?'tt':hbVisible()?'handball':route); updateLanguageLinks(); document.title=hbResultsVisible()?lcopy('Handball results','Výsledky · Hádzaná','Výsledky · Házená')+' · BlinQ':hbVisible()?hbName()+' · BlinQ':ttResultsVisible()?lcopy('Table tennis results','Výsledky · Stolný tenis','Výsledky · Stolní tenis')+' · BlinQ':ttSelected?lcopy('Table tennis','Stolný tenis','Stolní tenis')+' · BlinQ':`${meta[1]} · BlinQ`; if(route!=='admin')translatePublicDom(document.body); }
+  function setRoute(route,push=true){ ttSelected=route==='tt'||(route==='predictions'&&!push&&location.hash==='#tt');ttResultsOn=route==='resultstt'||(route==='results'&&!push&&location.hash==='#resultstt');hbSelected=route==='handball'||(route==='predictions'&&!push&&location.hash==='#handball');hbResultsOn=route==='resultshandball'||(route==='results'&&!push&&location.hash==='#resultshandball');if(route==='handball')route='predictions';if(route==='resultshandball'){route='results';hbResultsPage=0;}if(route==='tt')route='predictions';if(route==='resultstt'){route='results';ttResultsPage=0;} if(route!=='admin'&&state.route==='admin')document.querySelector('blinq-quotas')?.remove(); if(route==='top200')route='predictions'; if(!routeMeta[route]) route='predictions'; if(route==='results'&&!resultsAccessAllowed()){const source=document.querySelector('.reference-navigation [data-route="results"]')||document.querySelector('#mobileTabs [data-route="results"]')||document.body;const plan=firstResultsUnlockPlan();showAccessHint(source,plan,lcopy('Results','Výsledky','Výsledky'),true);if(['#results','#resultstt','#resultshandball'].includes(location.hash))history.replaceState(null,'','#predictions');route='predictions';} if(route==='admin'&&!isAdminAccount()) route='predictions'; document.body.classList.toggle('blinq-home',route==='predictions'); document.body.classList.toggle('blinq-admin',route==='admin'); document.body.classList.toggle('blinq-route',route!=='predictions'&&route!=='admin'); document.body.classList.toggle('blinq-compare',route==='compare'); const section=dashboardSectionKeys.includes(route)?dashboardSectionConfig(route):null; if(section&&route!=='predictions'&&route!=='results'&&elementAccess(section.sidebar_element)!=='active'&&state.route!=='admin'){const source=document.querySelector(`[data-route="${CSS.escape(route)}"]`)||document.body;showAccessHint(source,firstUnlockPlan(route,0,true),section.label||route,true);route='predictions';} if(route==='admin'&&state.previewPlan){state.previewPlan=null;refreshLevelPreview();} const routeChanged=state.route!==route;state.route=route;renderCookieConsent(false);if(routeChanged)state.page=0;const meta=routePresentationMeta(route); const overview=route==='predictions'; const routeHeading=$('routeHeading'); if(routeHeading) routeHeading.hidden=overview; const pageEyebrow=$('pageEyebrow'),pageSubtitle=$('pageSubtitle'); if(pageEyebrow){pageEyebrow.textContent=meta[0];pageEyebrow.hidden=route==='results'||route==='compare';} $('pageTitle').textContent=meta[1]; if(pageSubtitle){pageSubtitle.textContent=meta[2];pageSubtitle.hidden=route==='results'||route==='compare';} const topbar=document.querySelector('.dashboard-topbar'); if(topbar) topbar.classList.toggle('overview-mode',overview); $('predictionsView').hidden=!overview; $('routePanel').hidden=overview; const prepared=state._feedShellJustRendered===true;state._feedShellJustRendered=false; if(!prepared)renderNavigation(); if(overview){renderPredictions();if(!prepared)renderMarketSections();renderDailyHub();if(!prepared)renderDashboardResultsPreview();applyAccessStates();} else renderRoute(route); const hash=route==='results'&&ttResultsOn?'resultstt':hbResultsVisible()?'resultshandball':hbVisible()?'handball':route;if(push&&location.hash!==`#${hash}`) history.pushState(null,'',`#${hash}`); window.BlinqUI.routeChanged(route,push,ttSelected?'tt':hbVisible()?'handball':route); updateLanguageLinks(); document.title=hbResultsVisible()?lcopy('Handball results','Výsledky · Hádzaná','Výsledky · Házená')+' · BlinQ':hbVisible()?hbName()+' · BlinQ':ttResultsVisible()?lcopy('Table tennis results','Výsledky · Stolný tenis','Výsledky · Stolní tenis')+' · BlinQ':ttSelected?lcopy('Table tennis','Stolný tenis','Stolní tenis')+' · BlinQ':`${meta[1]} · BlinQ`; if(route!=='admin')translatePublicDom(document.body); }
 
   function metricCards(items){ return `<div class="metric-cards">${items.map(([label,value,note])=>`<div class="metric-card"><small>${escapeHtml(label)}</small><strong>${escapeHtml(value)}</strong><span>${escapeHtml(note||'')}</span></div>`).join('')}</div>`; }
   function issuedMarketPublications(row){
@@ -5049,6 +5138,7 @@
   }
   const en=({all:'All published',prime:'LOCKS',top_daily:'TOP',value:'Value',doubles:'Doubles',ace:'Aces',aces:'Aces',ace_winner:'More Aces',double_faults:'Double Faults',sg:'Sets & Games',sets:'Sets',games:'Games',model:'Model'})[value]||String(value||'').replaceAll('_',' ');if(locale==='sk')return ({'All published':'Všetky publikované','TOP':'TOP','Doubles':'Štvorhra','Aces':'Esá','More Aces':'Viac es','Double Faults':'Dvojchyby','Sets & Games':'Sety a gamy','Sets':'Sety','Games':'Gamy','Model':'Model'})[en]||en;if(locale==='cz')return ({'All published':'Všechny publikované','TOP':'TOP','Doubles':'Čtyřhra','Aces':'Esa','More Aces':'Více es','Double Faults':'Dvojchyby','Sets & Games':'Sety a gamy','Sets':'Sety','Games':'Gamy','Model':'Model'})[en]||en;return en;}
   function resultOfferLabel(value){
+    if(value==='acca_triple')return 'ACCA';
     if(value==='all')return lcopy('All categories','Všetky kategórie','Všechny kategorie');
     if(String(value).includes(','))return orderedResultCategories().filter(id=>String(value).split(',').includes(id)).map(resultOfferLabel).join(', ');
     const tabs={top_daily:'daily',prime:'prime',value:'value',doubles:'doubles',ace:'ace',
@@ -5290,10 +5380,53 @@
     const override=String(rule.row_overrides?.[String(position)]||'').toLowerCase();
     return !['hidden','blurred'].includes(override);
   }
+  function tennisReceiptUiEnabled(){return state.ui?.presentation_flags?.tennis_receipt_ui_v1===true;}
+  function tennisOfferScope(filters){
+    const value=filters?.offer;
+    return tennisReceiptUiEnabled()&&['morning','added'].includes(value)?value:'all';
+  }
+  function tennisOfferOptions(){
+    return [['all',lcopy('All','Všetky','Všechny')],['morning',lcopy('Without additions','Bez doplnených','Bez doplněných')],['added',lcopy('Only additions','Iba doplnené','Pouze doplněné')]];
+  }
+  function tennisOfferIncludes(publication,scope){
+    return scope==='all'||(scope==='added'&&publication?.added===true)||(scope==='morning'&&publication?.added===false);
+  }
+  function tennisAddedNotice(publication){
+    if(!tennisReceiptUiEnabled()||publication?.added!==true)return '';
+    const issued=Date.parse(publication.issued_at||'');
+    const label=lcopy('Added','Doplnené','Doplněné')+(Number.isFinite(issued)?' · '+fmtTime(publication.issued_at):'');
+    return `<span class="tennis-receipt-tag">${escapeHtml(label)}</span>`;
+  }
+  function tennisStrictReceipt(publication){
+    if(!tennisReceiptUiEnabled()||!publication?.tennis_receipt)return null;
+    const r=publication.tennis_receipt;
+    if(r.strict_true_clv!==true||typeof r.clv_pct!=='number'||!Number.isFinite(r.clv_pct)
+      ||typeof r.closing_odds!=='number'||r.closing_odds<=1||!Number.isFinite(r.closing_odds)
+      ||publication.odds==null||Number(publication.odds)<=1)return null;
+    if(Math.abs(r.clv_pct-(Number(publication.odds)/r.closing_odds-1)*100)>.02)return null;
+    return r;
+  }
+  function tennisMovementNotice(publication){
+    if(!tennisReceiptUiEnabled())return '';
+    const r=publication?.tennis_receipt,d=r?.movement_pp;
+    if(typeof d!=='number'||!Number.isFinite(d)||Math.abs(d)<2||Math.abs(d)>100||!Number.isFinite(Date.parse(r.movement_at||'')))return '';
+    const label=lcopy('Market movement','Pohyb trhu','Pohyb trhu');
+    return `<span class="tennis-receipt-tag ${d>0?'correct':'wrong'}">${escapeHtml(label)} ${d>0?'+':''}${d.toFixed(1)} p. b.</span>`;
+  }
+  function tennisReceiptDetail(publication){
+    const r=tennisStrictReceipt(publication);
+    if(!r)return '';
+    return `<span class="tennis-receipt-tag">${escapeHtml(lcopy('Closing odds','Záverečný kurz','Závěrečný kurz'))}: ${r.closing_odds.toFixed(2)} · CLV ${r.clv_pct>=0?'+':''}${r.clv_pct.toFixed(2)}%</span>`;
+  }
+  function tennisReceiptSummary(entries){
+    const values=entries.map(({publication})=>tennisStrictReceipt(publication)?.clv_pct).filter(v=>typeof v==='number'&&Number.isFinite(v));
+    return {sample:values.length,mean:values.length>=30?values.reduce((a,b)=>a+b,0)/values.length:null};
+  }
   function resultsMobileScopeLabel(filters,periodLabel=''){
     const member=memberTiers[selectedResultsMembership(filters)]||'';
     const category=filters?.category==='all'?'':resultOfferLabel(filters?.category||'all');
-    return [member,category,periodLabel].filter(Boolean).join(' · ')
+    const offer=tennisOfferScope(filters);
+    return [member,category,offer!=='all'?tennisOfferOptions().find(([v])=>v===offer)?.[1]:'',periodLabel].filter(Boolean).join(' · ')
       ||resultOfferLabel(filters?.category||'all');
   }
   function resultsSurfaceLabel(surface){
@@ -5346,6 +5479,7 @@
       <label class="results-filter-field"><span>${escapeHtml(publicText('Tour'))}</span><span class="select-shell"><select id="resultsTour">${option('',publicText('All Tours'),filters.tour||'')}${tours.map(v=>option(v,v,filters.tour||'')).join('')}</select><i aria-hidden="true"></i></span></label>
       <label class="results-filter-field"><span>${escapeHtml(publicText('Surface'))}</span><span class="select-shell"><select id="resultsSurface">${option('',publicText('All Surfaces'),filters.surface||'')}${surfaces.map(v=>option(v,resultsSurfaceLabel(v),filters.surface||'')).join('')}</select><i aria-hidden="true"></i></span></label>
       <label class="results-filter-field"><span>${escapeHtml(publicText('Period'))}</span><span class="select-shell"><select id="resultsWindow">${periodOptions.map(([v,l])=>option(v,l,filters.window||periodOptions[0][0])).join('')}</select><i aria-hidden="true"></i></span></label>
+      ${tennisReceiptUiEnabled()?`<label class="results-filter-field"><span>${escapeHtml(lcopy('Offer','Ponuka','Nabídka'))}</span><span class="select-shell"><select id="tennisResultsOffer">${tennisOfferOptions().map(([v,l])=>option(v,l,tennisOfferScope(filters))).join('')}</select><i aria-hidden="true"></i></span><small class="tennis-receipt-scope-note">${escapeHtml(lcopy('Older unclassified records only appear in All','Staršie nerozlíšené záznamy sú len vo Všetky','Starší nerozlišené záznamy jsou jen ve Všechny'))}</small></label>`:''}
       ${hours?'':resultsRangeButton(filters)}
       ${memberships.length?`<label class="results-filter-field results-membership-field"><span>${escapeHtml(lcopy('Membership','Členstvo','Členství'))}</span><span class="select-shell"><select id="resultsMembership">${memberships.map(([value,label])=>option(value,label,filters.membership)).join('')}</select><i aria-hidden="true"></i></span></label>`:''}
       </div>
@@ -5548,7 +5682,7 @@
         }
       });
     });
-    return [...unique.values()].sort((a,b)=>new Date(b.row?.scheduled_at||0)-new Date(a.row?.scheduled_at||0));
+    return [...unique.values()].filter(({publication})=>tennisOfferIncludes(publication,tennisOfferScope(filters))).sort((a,b)=>new Date(b.row?.scheduled_at||0)-new Date(a.row?.scheduled_at||0));
   }
   function approvedLocalAceResultOdds(publication){
     if(aceWithoutMarketOdds(publication))return NaN;
@@ -6110,14 +6244,39 @@
     (host?.querySelector(`[data-${attr}="${by}"]:enabled`)||host?.querySelector('.results-pagination-nav button:enabled'))?.focus({preventScroll:true});
   }
 
+  function accaTicketsForFilters(){
+    if(!accaAdminVisible())return [];
+    const f=state.resultsFilters||{},day=bratislavaBettingDayKey(Date.now(),6);
+    if(f.membership||f.tour||f.surface)return [];
+    return (state.feed.acca_triple.results||[]).filter(ticket=>{
+      if(f.offer==='added'&&ticket.added!==true)return false;
+      if(['morning','original','without_added'].includes(f.offer)&&ticket.added!==false)return false;
+      if(f.window==='today'&&ticket.day!==day)return false;
+      if(f.window==='custom'&&((f.dateFrom&&ticket.day<f.dateFrom)||(f.dateTo&&ticket.day>f.dateTo)))return false;
+      if(Number(f.window)>0&&(ticket.day<dateOnlyAddDays(day,1-Math.ceil(Number(f.window)))||ticket.day>day))return false;
+      return true;
+    });
+  }
+  function accaTicketHtml(t){
+    if(!t||!Array.isArray(t.legs))return '';
+    const status=t.result?.status||t.status||'pending';
+    const added=t.added===true?` · ${lcopy('Added','Doplnené','Doplněno')}${t.issued_at?' '+fmtTime(t.issued_at):''}`:'';
+    const pending=!t.issued_at?lcopy('Pending confirmation','Čaká na potvrdenie','Čeká na potvrzení'):'';
+    const legs=t.legs.map(leg=>`<div class="card-metric"><small>${escapeHtml((leg.player_names||[]).join(' — '))}</small><strong>${escapeHtml(leg.selection)} · ${Number(leg.odds).toFixed(2)} · ${pct(leg.probability)}</strong></div>`).join('');
+    return `<article class="prediction-card acca-ticket"><div class="card-meta"><span>ACCA · ${escapeHtml(t.day)}</span><span>${escapeHtml(t.bookmaker+added)}</span></div><div class="card-metrics-bar"><span class="card-metric"><small>${escapeHtml(lcopy('Total odds','Celkový kurz','Celkový kurz'))}</small><strong>${Number(t.odds).toFixed(2)}</strong></span><span class="card-metric"><small>${escapeHtml(lcopy('Combined chance','Spoločná šanca','Společná šance'))}</small><strong>${pct(t.probability)}</strong></span></div><div class="acca-ticket-legs">${legs}</div><div class="card-meta"><span>${escapeHtml(pending||status.toUpperCase())}</span><span>${t.result?.profit_units==null?'':escapeHtml(Number(t.result.profit_units).toFixed(2)+'u')}</span></div></article>`;
+  }
   function renderResults(){
+    if(state.resultsFilters?.category==='acca_triple'&&accaAdminVisible()){
+      const tickets=accaTicketsForFilters();
+      return tickets.length?`<div class="detail-picks-grid">${tickets.map(accaTicketHtml).join('')}</div>`:`<div class="state-card">${escapeHtml(lcopy('No settled tickets','Žiadne vyhodnotené tikety','Žádné vyhodnocené tikety'))}</div>`;
+    }
     if(state.feed?.results_exclusions_unavailable)return '<div class="state-card" role="alert">Vyhodnotené výsledky sú dočasne nedostupné – prebieha ochranné overenie administrátorských vylúčení. Predikcie zostávajú dostupné.</div>';
     const filters=state.resultsFilters||{},rows=filteredResults(filters),category=filters.category||'all',entries=settledPublishedEntries(rows,category,filters);
     if(!entries.length){
       state.resultsPage=0;
       const offerHistory=String(filters.window||'')==='today'&&!state.feed?.results_archive_unavailable
         &&!resultsMembershipRulesMissing(selectedResultsMembership(filters));
-      return `<div class="state-card ux-empty-results"><div role="status">${escapeHtml(emptyResultsExplanation(rows,category,filters))}</div>${offerHistory?`<button type="button" class="ux-state-action" data-results-show-history hidden>${escapeHtml(offerUx('history','Show history','Zobraziť históriu','Zobrazit historii'))}</button>`:''}</div>`;
+      return `<div class="state-card ux-empty-results"><div role="status">${escapeHtml(shortSystemNotice(emptyResultsExplanation(rows,category,filters)))}</div>${offerHistory?`<button type="button" class="ux-state-action" data-results-show-history hidden>${escapeHtml(offerUx('history','Show history','Zobraziť históriu','Zobrazit historii'))}</button>`:''}</div>`;
     }
     const allowedSizes=[50,100],pageSize=allowedSizes.includes(Number(state.resultsPageSize))?Number(state.resultsPageSize):50;
     state.resultsPageSize=pageSize;
@@ -6128,7 +6287,7 @@
       const p1=r.player1||{},p2=r.player2||{},outcome=publicationOutcome(publication),projection=isProjectionPublication(publication);
       const pickIdentity=resultPickIdentity(publication,r);
       const pickName=projection?(publication?.selection||pickIdentity.name||'—'):pickIdentity.name;
-      const probability=publication?.model_probability==null?NaN:Number(publication?.model_probability);
+      const probability=publication?.issued_probability??(publication?.model_probability==null?NaN:Number(publication?.model_probability));
       const odds=publication?.odds==null?NaN:Number(publication?.odds),rawUnits=publication?.result?.profit_units==null?NaN:Number(publication?.result?.profit_units);
       const units=outcome.kind==='void'?0:rawUnits;
       const projectionMarket=String(publication?.market||publication?.projection_metric||'').toLowerCase();
@@ -6162,6 +6321,7 @@
       const tipBadge='<i class="results-pick-mark" aria-label="'+escapeHtml(lcopy('Predicted player','Predikovaný hráč','Predikovaný hráč'))+'">PRED.</i>';
       const match=`<div class="results-match-player${p1Class}">${sideAvatarHtml(r,p1,'player1','hub-avatar')}${flagIconHtml(p1.country_code||p1.country_code2||p1.country_code3,true)}<strong>${escapeHtml(p1Name)}</strong>${aceSettledLeaderBallHtml(publication,p1,p1Name,p2)}${p1Selected?tipBadge:''}</div><div class="results-match-sub"><span class="results-vs">vs</span><span class="results-opponent${p2Class}">${sideAvatarHtml(r,p2,'player2','hub-avatar')}${flagIconHtml(p2.country_code||p2.country_code2||p2.country_code3,true)}<strong>${escapeHtml(p2Name)}</strong>${aceSettledLeaderBallHtml(publication,p2,p2Name,p1)}${p2Selected?tipBadge:''}</span></div>`;
       const tournamentCell=tournamentIdentityHtml(r);
+      const receiptNotice=tennisAddedNotice(publication)+tennisMovementNotice(publication)+tennisReceiptDetail(publication);
       if(projection){
         const displayPick=projectionResultSelectionText(publication,pickName),projectionText=projectionResultProjectionText(publication),actualText=projectionResultActualText(publication);
         const projectionOdds=publication?.odds==null||aceWithoutMarketOdds(publication)?NaN:Number(publication?.odds),projectionUnits=publication?.result?.profit_units==null?NaN:Number(publication?.result?.profit_units);
@@ -6195,9 +6355,9 @@
         const unitsText=Number.isFinite(displayUnits)?
           `${displayUnits>0?'+':''}${displayUnits.toFixed(2)}u`:'—';
         const outcomeDetail=actualText&&actualText!=='—'?`<span class="results-actual">${escapeHtml(actualText)}</span>`:'';
-        return `<tr class="results-card-row result-${escapeHtml(outcome.kind)} is-projection"><td class="result-date">${escapeHtml(fmtResultDate(r.scheduled_at))}<small>${escapeHtml(fmtTime(r.scheduled_at))}</small></td><td class="result-category">${tags}</td><td class="result-tournament">${tournamentCell}</td><td class="result-match">${match}</td><td class="result-prediction"><strong>${escapeHtml(displayPick)}</strong></td><td class="result-confidence result-projection"><span class="result-projection-value">${escapeHtml(projectionText)}</span><small class="result-projection-label">${escapeHtml(lcopy('Prediction','Predikcia','Predikce'))}</small></td><td class="result-odds${Number.isFinite(approvedLocalQuote)||Number.isFinite(verifiedAceProviderOdds(publication))||(String(publication?.odds_contract_version||'')==='ace_df_real_api_v1'&&Number.isFinite(projectionOdds)&&projectionOdds>1)?' is-quoted':''}">${escapeHtml(displayedProjectionOdds)}</td><td class="result-status"><span class="results-outcome-stack">${resultHtml}${outcomeDetail}</span></td><td class="result-units"><span class="results-units-depth"><b class="${Number.isFinite(displayUnits)&&displayUnits>0?'correct':Number.isFinite(displayUnits)&&displayUnits<0?'wrong':'void'}">${escapeHtml(unitsText)}</b></span></td></tr>`;
+        return `<tr class="results-card-row result-${escapeHtml(outcome.kind)} is-projection"><td class="result-date">${escapeHtml(fmtResultDate(r.scheduled_at))}<small>${escapeHtml(fmtTime(r.scheduled_at))}</small></td><td class="result-category">${tags}</td><td class="result-tournament">${tournamentCell}</td><td class="result-match">${match}</td><td class="result-prediction"><strong>${escapeHtml(displayPick)}</strong>${receiptNotice}</td><td class="result-confidence result-projection"><span class="result-projection-value">${escapeHtml(projectionText)}</span><small class="result-projection-label">${escapeHtml(lcopy('Prediction','Predikcia','Predikce'))}</small></td><td class="result-odds${Number.isFinite(approvedLocalQuote)||Number.isFinite(verifiedAceProviderOdds(publication))||(String(publication?.odds_contract_version||'')==='ace_df_real_api_v1'&&Number.isFinite(projectionOdds)&&projectionOdds>1)?' is-quoted':''}">${escapeHtml(displayedProjectionOdds)}</td><td class="result-status"><span class="results-outcome-stack">${resultHtml}${outcomeDetail}</span></td><td class="result-units"><span class="results-units-depth"><b class="${Number.isFinite(displayUnits)&&displayUnits>0?'correct':Number.isFinite(displayUnits)&&displayUnits<0?'wrong':'void'}">${escapeHtml(unitsText)}</b></span></td></tr>`;
       }
-      return `<tr class="results-card-row result-${escapeHtml(outcome.kind)}"><td class="result-date">${escapeHtml(fmtResultDate(r.scheduled_at))}<small>${escapeHtml(fmtTime(r.scheduled_at))}</small></td><td class="result-category">${tags}</td><td class="result-tournament">${tournamentCell}</td><td class="result-match">${match}</td><td class="result-prediction"><strong>${escapeHtml(pickName)}</strong></td><td class="result-confidence">${Number.isFinite(probability)?pct(probability):'—'}</td><td class="result-odds${Number.isFinite(odds)&&odds>1?' is-quoted':''}">${Number.isFinite(odds)?odds.toFixed(2):'—'}${resultLiveMaxOddsHtml(publication,odds,outcome)}</td><td class="result-status">${resultHtml}</td><td class="result-units ${outcome.kind==='void'?'void':!Number.isFinite(units)?'unit-excluded':units>=0?'correct':'wrong'}">${outcome.kind==='void'?'0.00u':Number.isFinite(units)?`${units>0?'+':''}${units.toFixed(2)}u`:'—'}</td></tr>`;
+      return `<tr class="results-card-row result-${escapeHtml(outcome.kind)}"><td class="result-date">${escapeHtml(fmtResultDate(r.scheduled_at))}<small>${escapeHtml(fmtTime(r.scheduled_at))}</small></td><td class="result-category">${tags}</td><td class="result-tournament">${tournamentCell}</td><td class="result-match">${match}</td><td class="result-prediction"><strong>${escapeHtml(pickName)}</strong>${receiptNotice}</td><td class="result-confidence">${Number.isFinite(probability)?pct(probability):'—'}</td><td class="result-odds${Number.isFinite(odds)&&odds>1?' is-quoted':''}">${Number.isFinite(odds)?odds.toFixed(2):'—'}${resultLiveMaxOddsHtml(publication,odds,outcome)}</td><td class="result-status">${resultHtml}</td><td class="result-units ${outcome.kind==='void'?'void':!Number.isFinite(units)?'unit-excluded':units>=0?'correct':'wrong'}">${outcome.kind==='void'?'0.00u':Number.isFinite(units)?`${units>0?'+':''}${units.toFixed(2)}u`:'—'}</td></tr>`;
     }).join('');
     const pager=`<div class="results-pagination"><div class="results-pagination-meta"><strong>${startIndex+1}–${endIndex}</strong><span>z ${entries.length}</span></div><label><span>Riadkov</span><select id="resultsPageSize">${allowedSizes.map(size=>`<option value="${size}"${size===pageSize?' selected':''}>${size}</option>`).join('')}</select></label><div class="results-pagination-nav"><button type="button" id="resultsPrevPage" aria-label="${escapeHtml(lcopy('Previous page','Predchádzajúca strana','Předchozí strana'))}" ${state.resultsPage<=0?'disabled':''}>←</button><span>Strana <strong>${state.resultsPage+1}</strong> / ${pages}</span><button type="button" id="resultsNextPage" aria-label="${escapeHtml(lcopy('Next page','Ďalšia strana','Další strana'))}" ${state.resultsPage>=pages-1?'disabled':''}>→</button></div></div>`;
     const above=topResultsPager(startIndex+1,endIndex,entries.length,state.resultsPage,pages,'results-step');
@@ -6316,6 +6476,7 @@
       refreshCategoryResults();
     });
     [['resultsCategory','category'],['resultsTour','tour'],['resultsSurface','surface']].forEach(([id,key])=>{const el=$(id);if(el)el.onchange=()=>{state.resultsFilters[key]=el.value;rerender();};});
+    const offer=$('tennisResultsOffer');if(offer)offer.onchange=()=>{state.resultsFilters.offer=offer.value;rerender();$('tennisResultsOffer')?.focus({preventScroll:true});};
     const membership=$('resultsMembership');
     if(membership)membership.onchange=()=>{
       state.resultsFilters.membership=selectedResultsMembership({membership:membership.value});
@@ -7147,6 +7308,36 @@ function adminActivityRows(){
       </div>`}
     </section>`;
   }
+  function renderAdminPwaUsage(){
+    const a=state.adminPwaUsage, data=a?.enabled===true?a.counts:null;
+    const value=(n)=>Number.isSafeInteger(n)&&n>=0?String(n):'—';
+    const metrics=[['Online · 5 min','online_5m'],['Aktívne · 24 h','active_24h'],['Aktívne · 7 dní','active_7d'],['Aktívne · 30 dní','active_30d'],['Zaznamenané · 90 dní','known_90d'],['Nové · 24 h','new_24h'],['Nové · 7 dní','new_7d'],['Nové · 30 dní','new_30d']];
+    const stateLabel=state.adminPwaUsageLoading?'Načítavam…':state.adminPwaUsageError?'Údaje nedostupné':a?.enabled===false?'Meranie zatiaľ vypnuté':a?.enabled===true?'Meranie aktívne':'Zatiaľ bez načítania';
+    const platform=[['Android','android'],['iOS','ios'],['PC','desktop'],['Ostatné','other']].map(([label,key])=>`<article><span>${label}</span><strong>${value(a?.enabled===true?a.platform_30d?.[key]:null)}</strong></article>`).join('');
+    return `<section class="admin-activity-panel admin-pwa-usage" aria-label="Štatistiky používania BlinQ appky">
+      <div class="admin-activity-header"><div><small>ADMIN / BLINQ APP</small><h3>Používanie appky</h3><p>Prvé otvorenia a aktívne inštancie nainštalovanej aplikácie (PWA).</p></div><div class="admin-activity-head-actions"><button type="button" class="btn btn-ghost" data-admin-action="refresh-pwa-usage"${state.adminPwaUsageLoading?' disabled':''}>Obnoviť štatistiky</button></div></div>
+      <div class="admin-activity-body"><p class="admin-pwa-status" role="status">${stateLabel}${a?.enabled&&a.as_of?' · '+escapeHtml(adminLastLoginLabel(a.as_of)):''}</p>
+      <div class="admin-pwa-grid">${metrics.map(([label,key])=>`<article><span>${label}</span><strong>${value(data?.[key])}</strong></article>`).join('')}</div>
+      <h4>Platformy · aktívne za 30 dní</h4><div class="admin-pwa-grid admin-pwa-platforms">${platform}</div>
+      <p class="admin-activity-foot">Len prihlásené inštancie s povolenou analytikou; opakované otvorenia tej istej inštancie sa nepočítajú ako nové. Online znamená aktivitu za posledných 5 minút. Nie počet fyzických zariadení ani všetkých nainštalovaných či odinštalovaných aplikácií. Uchovávanie 90 dní.${a?.enabled&&a.first_observed?' Najstarší zachovaný záznam: '+escapeHtml(adminLastLoginLabel(a.first_observed))+'.':''}</p>
+      </div></section>`;
+  }
+  async function loadAdminPwaUsage(force=false){
+    const generation=feedGeneration;
+    if(state.adminPwaUsageLoading||(!force&&state.adminPwaUsage))return;
+    if(!BlinqAuth.adminPwaUsage)return;
+    state.adminPwaUsageLoading=true;
+    try{
+      const data=await BlinqAuth.adminPwaUsage();
+      if(generation!==feedGeneration)return;
+      state.adminPwaUsage=data;state.adminPwaUsageError='';
+    }catch(error){
+      if(generation!==feedGeneration)return;
+      state.adminPwaUsage=null;state.adminPwaUsageError='Štatistiky appky nedostupné.';
+    }finally{
+      if(generation===feedGeneration){state.adminPwaUsageLoading=false;rerenderAdmin();}
+    }
+  }
   async function loadAdminTelemetry(force=false){
     const generation=feedGeneration;
     if(state.adminTelemetryLoading||(!force&&state.adminTelemetry))return;
@@ -7185,13 +7376,13 @@ function adminActivityRows(){
     const loginStats=[['Dnes','login_count_today'],['Posledných 7 dní','login_count_7d'],['Posledných 30 dní','login_count_30d']].map(([label,key])=>[label,users.every(u=>Number.isInteger(u[key]))?users.reduce((n,u)=>n+u[key],0):'—']);
     const reloadStats=[['Dnes','reload_count_today'],['Posledných 7 dní','reload_count_7d'],['Posledných 30 dní','reload_count_30d']].map(([label,key])=>[label,users.length&&users.every(u=>Number.isInteger(u[key]))?users.reduce((n,u)=>n+u[key],0):'—']);
     const countActive=users.filter(u=>['active','lifetime'].includes(String(u.status||'').toLowerCase())).length,countSuspended=users.filter(u=>String(u.status||'').toLowerCase()==='suspended').length;
-    if(state.adminUsersError&&!state.adminUsersLoading&&!users.length)return `<section class="admin-ux-section"><div class="admin-accounts-unavailable"><span class="admin-accounts-unavailable-icon">!</span><div><strong>Účty sa nenačítali — nejde o nulový počet účtov.</strong><p>${escapeHtml(state.adminUsersError)}</p></div><button class="btn btn-ghost" type="button" data-admin-action="diagnostics">Diagnostika</button></div></section>`;
+    if(state.adminUsersError&&!state.adminUsersLoading&&!users.length)return `<section class="admin-ux-section admin-accounts-simple">${renderAdminPwaUsage()}<div class="admin-accounts-unavailable"><span class="admin-accounts-unavailable-icon">!</span><div><strong>Účty sa nenačítali — nejde o nulový počet účtov.</strong><p>${escapeHtml(state.adminUsersError)}</p></div><button class="btn btn-ghost" type="button" data-admin-action="diagnostics">Diagnostika</button></div></section>`;
     const rows=state.adminUsersLoading?'<div class="state-card">Načítavam účty…</div>':sorted.length?sorted.map(user=>{const identity=user.telegram_nick||user.email||'Používateľ',initial=String(identity).replace(/^@/,'').trim().charAt(0).toUpperCase()||'U';return `<button type="button" class="admin-simple-user-row${state.adminSelectedUser?.id===user.id?' selected':''}" data-admin-user="${escapeHtml(user.id)}"><span class="admin-simple-user-identity"><i class="admin-simple-avatar">${escapeHtml(initial)}</i><span class="admin-simple-user-main"><b>${escapeHtml(identity)}</b><small>${escapeHtml(user.telegram_nick?user.email||'—':'Bez Telegram nicku')}</small></span></span><span class="admin-simple-level is-${escapeHtml(String(user.plan||'expired'))}">${escapeHtml(adminTierLabel(user.plan,String(user.plan_label||user.plan||'—').replace(/^BlinQ\s+/i,'')))}</span><span class="admin-simple-expire">${escapeHtml(user.plan==='rookie'&&user.status==='active'?'Bez limitu':user.status==='lifetime'?'Doživotne':fmtDate(user.expires_at))}</span><span class="admin-simple-state is-${escapeHtml(String(user.status||'expired').toLowerCase())}">${escapeHtml(user.status||'—')}</span><span class="admin-account-login"><small>Posledné prihlásenie</small>${escapeHtml(adminLastLoginLabel(user.last_sign_in_at))}<small>${Number.isInteger(user.login_count)?user.login_count+' zaznamenaných prihlásení':''}</small></span><span class="admin-account-created"><small>Vznik účtu</small>${escapeHtml(adminLastLoginLabel(user.created_at))}</span><span class="admin-simple-edit">›</span></button>`;}).join(''):'<div class="admin-user-empty">Nie sú načítané žiadne účty</div>';
     const levelOptions=['all',...membershipHierarchy,'admin'].map(v=>`<option value="${v}"${f.plan===v?' selected':''}>${v==='all'?'Všetky levely':adminTierLabel(v)}</option>`).join('');
     const statusOptions=['all','active','expired','lifetime','suspended'].map(v=>`<option value="${v}"${f.status===v?' selected':''}>${v==='all'?'Všetky stavy':v.toUpperCase()}</option>`).join('');
     return `<section class="admin-ux-section admin-accounts-simple">
       ${state.adminUsersWarning?`<div class="admin-note admin-note-warning"><strong>Profilové úložisko je v náhradnom režime</strong><span>Levely fungujú cez Firebase. Niektoré profilové zmeny môžu čakať na dostupné úložisko.</span></div>`:''}
-      <div class="admin-accounts-overview"><div class="admin-simple-stats"><span><b>${users.length}</b> účtov</span><span><b>${countActive}</b> aktívnych</span>${countSuspended?`<span><b>${countSuspended}</b> pozastavených</span>`:''}</div><button class="btn btn-ghost icon-text-btn" type="button" data-admin-action="refresh-users"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.5 6.2A6 6 0 1 0 16 12"></path><path d="M15.5 2.8v3.8h-3.8"></path></svg><span>Obnoviť</span></button></div>${renderAdminAccountActivity()}
+      <div class="admin-accounts-overview"><div class="admin-simple-stats"><span><b>${users.length}</b> účtov</span><span><b>${countActive}</b> aktívnych</span>${countSuspended?`<span><b>${countSuspended}</b> pozastavených</span>`:''}</div><button class="btn btn-ghost icon-text-btn" type="button" data-admin-action="refresh-users"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.5 6.2A6 6 0 1 0 16 12"></path><path d="M15.5 2.8v3.8h-3.8"></path></svg><span>Obnoviť</span></button></div>${renderAdminPwaUsage()}${renderAdminAccountActivity()}
       <div class="admin-simple-toolbar"><label class="search-box"><span class="admin-search-icon" aria-hidden="true"><svg viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5"></circle><path d="m12.2 12.2 4 4"></path></svg></span><input id="adminUserSearch" type="search" value="${escapeHtml(f.q)}" placeholder="Hľadať e-mail, Telegram alebo UID"></label><label>Level<select id="adminUserLevelFilter">${levelOptions}</select></label><label>Stav<select id="adminUserStatusFilter">${statusOptions}</select></label><label class="admin-login-date">Posledné prihlásenie<select id="adminUserLoginDate" aria-label="Filter posledného prihlásenia">${[['','Všetky'],['today','Dnes'],['yesterday','Včera'],['3','Posledné 3 dni'],['7','Posledných 7 dní'],['30','Posledných 30 dní'],['never','Bez záznamu']].map(([value,label])=>`<option value="${value}"${f.loginDate===value?' selected':''}>${label}</option>`).join('')}</select></label><label>Vznik účtu<select id="adminUserCreatedDate">${[['','Všetky'],['today','Dnes'],['yesterday','Včera'],['3','Posledné 3 dni'],['7','Posledných 7 dní'],['30','Posledných 30 dní']].map(([value,label])=>`<option value="${value}"${(f.createdDate||'')===value?' selected':''}>${label}</option>`).join('')}</select></label><label>Zoradiť<select id="adminUserSort"><option value="email"${f.sort==='email'?' selected':''}>E-mail</option><option value="telegram"${f.sort==='telegram'?' selected':''}>Telegram</option><option value="level"${f.sort==='level'?' selected':''}>Level</option><option value="expiry"${f.sort==='expiry'?' selected':''}>Najbližšia expirácia</option><option value="last-login"${f.sort==='last-login'?' selected':''}>Posledné prihlásenie</option><option value="created"${f.sort==='created'?' selected':''}>Najnovšie účty</option></select></label><span>Zobrazených <b id="adminFilteredCount">${filtered.length}</b></span></div>
       <div class="admin-accounts-split admin-accounts-split-v22${state.adminSelectedUser?' has-selection':' no-selection'}"><div class="admin-simple-user-table"><div class="admin-simple-user-head"><span>Používateľ</span><span>Level</span><span>Platnosť</span><span>Stav</span><span>Posledné prihlásenie</span><span>Vznik účtu</span><span></span></div><div class="admin-simple-user-list">${rows}${!state.adminUsersLoading&&users.length?`<div id="adminUserFilterEmpty" class="admin-filter-empty"${filtered.length?" hidden":""} role="status">Žiadne účty nezodpovedajú zvoleným filtrom.</div>`:""}</div><nav id="adminUserPager" class="admin-user-pager" aria-label="Stránky účtov" hidden><button type="button" class="btn btn-ghost" data-admin-users-page="-1">‹ Predošlé</button><span role="status"></span><button type="button" class="btn btn-ghost" data-admin-users-page="1">Ďalšie ›</button></nav></div><div class="admin-simple-user-editor-wrap">${renderAdminUserEditor(state.adminSelectedUser)}</div></div>
       <details class="admin-legacy-metrics"${state.adminTelemetryExpanded?' open':''}><summary data-admin-toggle="telemetry">Štatistiky návštevnosti · prihlásenia a obnovenia stránky <span>${state.adminTelemetryExpanded?'Zbaliť −':'Rozbaliť +'}</span></summary><div class="admin-legacy-metrics-inner">
@@ -9020,7 +9211,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       const pick=projection?projectionResultSelectionText(p,identity.name):identity.name;
       if(!projection){
         const rawUnits=p?.result?.profit_units==null?NaN:Number(p.result.profit_units);
-        return {...entry,pick,outcome,displayPrediction:p?.model_probability==null?'':pct(Number(p.model_probability)),
+        return {...entry,pick,outcome,displayPrediction:p?.model_probability==null?'':pct(Number(p.issued_probability??p.model_probability)),
           displayOdds:Number.isFinite(rawOdds)?rawOdds.toFixed(2):'',
           displayOddsType:Number.isFinite(rawOdds)&&rawOdds>1?'publikovany_kurz':'bez_kurzu',
           displayUnits:outcome.kind==='void'?0:Number.isFinite(rawUnits)?rawUnits:''};
@@ -9975,7 +10166,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         }
         return;
       }
-      const tab=event.target.closest('[data-admin-tab],[data-admin-guide-tab]');if(tab){state.adminTab=tab.dataset.adminTab||tab.dataset.adminGuideTab;state.adminGuideOpen=false;if(!state.adminNavEditing)state.adminNavExpanded=false;rerenderAdmin();if(state.adminTab==='accounts'){loadAdminUsers();loadAdminAccountActivity();loadAdminTelemetry();}if(state.adminTab==='projects'){loadAdminProjectGroups();loadAdminUsers();loadAdminInsights();loadAdminInfoResults();}if(state.adminTab==='insights'){loadAdminInsights();loadAdminInfoResults();loadAdminLiveResults();loadAdminHistoryRetention();}if(state.adminTab==='system')loadAdminDiagnostics(true);if(state.adminTab==='calibration')loadAdminCalibration();if(['testresults','tttest','hbtest'].includes(state.adminTab))loadAdminTestList();if(state.adminTab==='bracketreport')loadAdminBracketReport();return;}
+      const tab=event.target.closest('[data-admin-tab],[data-admin-guide-tab]');if(tab){state.adminTab=tab.dataset.adminTab||tab.dataset.adminGuideTab;state.adminGuideOpen=false;if(!state.adminNavEditing)state.adminNavExpanded=false;rerenderAdmin();if(state.adminTab==='accounts'){loadAdminUsers();loadAdminAccountActivity();loadAdminTelemetry();loadAdminPwaUsage();}if(state.adminTab==='projects'){loadAdminProjectGroups();loadAdminUsers();loadAdminInsights();loadAdminInfoResults();}if(state.adminTab==='insights'){loadAdminInsights();loadAdminInfoResults();loadAdminLiveResults();loadAdminHistoryRetention();}if(state.adminTab==='system')loadAdminDiagnostics(true);if(state.adminTab==='calibration')loadAdminCalibration();if(['testresults','tttest','hbtest'].includes(state.adminTab))loadAdminTestList();if(state.adminTab==='bracketreport')loadAdminBracketReport();return;}
       const tgAction=event.target.closest('[data-admin-action="tg-add"],[data-admin-action="tg-remove"]');if(tgAction){const cfg=state.ui.telegram_groups=state.ui.telegram_groups||{schema:1,enabled:true,groups:[]};cfg.groups=Array.isArray(cfg.groups)?cfg.groups:[];if(tgAction.dataset.adminAction==='tg-add'){cfg.groups.push({id:`group_${Date.now()}`,enabled:true,badge:'KOMUNITA',title:'Telegram skupina',description:'',cta:'Otvoriť Telegram',url:'',min_plan:'rookie'});}else{const index=Number(tgAction.dataset.tgIndex);if(Number.isInteger(index)&&index>=0)cfg.groups.splice(index,1);}renderTelegramGroupsPanel();rerenderAdmin();return;}
       const openLevelDisplay=event.target.closest('[data-admin-open-level-display]');
       if(openLevelDisplay){
@@ -10021,6 +10212,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       const actionNode=event.target.closest('[data-admin-action]');const action=actionNode?.dataset.adminAction;if(!action)return;
       if(action==='toggle-activity'){state.adminActivityExpanded=state.adminActivityExpanded===false;rerenderAdmin();return;}
       if(action==='refresh-activity'){await loadAdminAccountActivity(true);return;}
+      if(action==='refresh-pwa-usage'){await loadAdminPwaUsage(true);return;}
       if(action==='tg-cleanup-confirm'){
         if(state.adminActivityActionBusy)return;
         const eventId=String(actionNode.dataset.activityId||''),targetId=String(actionNode.dataset.activityUser||'');
@@ -10715,7 +10907,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       const accessPayload={role,plan:accessPlan,status,expires_at};
       if(restoreLegend)accessPayload.restore_legend_remaining_term=true;
       updated=await BlinqAuth.adminUpdateAccess(user.id,accessPayload);
-      state.adminUsers=(state.adminUsers||[]).map(row=>row.id===updated.id?updated:row);state.adminSelectedUser=updated;message.textContent='Účet bol uložený.';setTimeout(()=>{rerenderAdmin();adminApplyUserFilters();},300);
+      state.adminUsers=(state.adminUsers||[]).map(row=>row.id===updated.id?updated:row);state.adminSelectedUser=updated;message.textContent=shortSystemNotice('Účet bol uložený.');setTimeout(()=>{rerenderAdmin();adminApplyUserFilters();},300);
     }catch(error){message.textContent=error.message||'Účet sa nepodarilo uložiť.';}};
 
     const projectForm=$('adminProjectGroupForm');
@@ -10757,13 +10949,13 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         event.preventDefault();
         const group=(state.adminProjectGroups||[]).find(row=>String(row.id)===String(state.adminProjectGroupId)),status=$('adminProjectMessageStatus');if(!group)return;
         const title=String($('adminProjectMessageTitle')?.value||'').trim(),body=String($('adminProjectMessageBody')?.value||'').trim(),matchId=String($('adminProjectMessageMatch')?.value||'').trim();
-        if(!title||!body){if(status)status.textContent='Doplň nadpis aj správu.';return;}
+        if(!title||!body){if(status)status.textContent=shortSystemNotice('Doplň nadpis aj správu.');return;}
         if(status)status.textContent='Publikujem…';
         const cfg=notificationAudienceConfig(),levels=(cfg.info_default_levels||membershipHierarchy).filter(level=>membershipHierarchy.includes(level));
         try{
           await BlinqAuth.adminCreateInsight({title,body,match_id:matchId,type:'vip',priority:'normal',audience_mode:'groups',group_ids:[group.id],levels:levels.length?levels:['rookie'],active:true,pinned:false,active_from:'',active_until:adminInsightEndOfDayIso()});
           state.adminInsights=null;await loadAdminInsights(true);await loadInsights(true);
-          if(status)status.textContent='Správa bola odoslaná.';projectMessageForm.reset();showStatus(`INFO správa bola odoslaná do skupiny ${group.name}.`);
+          if(status)status.textContent=shortSystemNotice('Správa bola odoslaná.');projectMessageForm.reset();showStatus(`INFO správa bola odoslaná do skupiny ${group.name}.`);
         }catch(error){if(status)status.textContent=error?.message||'Správu sa nepodarilo odoslať.';}
       };
     }
@@ -11579,23 +11771,23 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       let subscription=await registration.pushManager.getSubscription();
       if(button.dataset.pushEnabled==='1'&&subscription){
         await BlinqAuth.pushUnsubscribe(subscription.endpoint,'insights');
-        status.textContent='Push upozornenia sú vypnuté.';
+        status.textContent=shortSystemNotice('Push upozornenia sú vypnuté.');
       }else{
         const permission=await Notification.requestPermission();
         if(permission!=='granted')throw new Error('Povolenie pre notifikácie nebolo udelené.');
         if(!subscription)subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:base64UrlToUint8Array(cfg.public_key)});
         await BlinqAuth.pushSubscribe(subscription.toJSON());
-        status.textContent='Push upozornenia sú zapnuté.';
+        status.textContent=shortSystemNotice('Push upozornenia sú zapnuté.');
       }
     }catch(error){status.textContent=error.message||'Push notifikácie sa nepodarilo zmeniť.';}
     finally{state.pushBusy=false;button.disabled=false;await refreshPushControl();}
   }
   function wireAccountPage(){
     const a=state.feed?.account||{};setAccountAvatar($('accountPageAvatar'),a);
-    const form=$('accountProfileForm');if(form)form.onsubmit=async event=>{event.preventDefault();const message=$('accountProfileMessage');message.textContent=publicText('Saving…');try{await BlinqAuth.update({data:{telegram_nick:$('accountTelegramNick').value.trim()}});message.textContent=publicText('Profile updated.');await loadFeed(false);}catch(error){message.textContent=error.message;}};
+    const form=$('accountProfileForm');if(form)form.onsubmit=async event=>{event.preventDefault();const message=$('accountProfileMessage');message.textContent=publicText('Saving…');try{await BlinqAuth.update({data:{telegram_nick:$('accountTelegramNick').value.trim()}});message.textContent=shortSystemNotice(publicText('Profile updated.'));await loadFeed(false);}catch(error){message.textContent=error.message;}};
     document.querySelectorAll('[data-plan-link-missing]').forEach(button=>button.onclick=()=>{const message=$('accountProfileMessage');if(message)message.textContent=`Doplň odkaz pre ${publicPlanLabel(button.dataset.planLinkMissing)||'plán'} v Admin → Členstvá.`;});
     document.querySelectorAll('[data-reactivate-free]').forEach(button=>button.onclick=async()=>{button.disabled=true;const ok=await reactivateFreeMembership($('accountProfileMessage'));button.disabled=false;if(ok)setRoute('account',false);});
-    const reset=$('accountPasswordReset');if(reset)reset.onclick=async()=>{const message=$('accountProfileMessage');message.textContent=publicText('Sending recovery email…');try{await BlinqAuth.reset(a.email);message.textContent=publicText('Password reset email sent.');}catch(error){message.textContent=error.message;}};
+    const reset=$('accountPasswordReset');if(reset)reset.onclick=async()=>{const message=$('accountProfileMessage');message.textContent=publicText('Sending recovery email…');try{await BlinqAuth.reset(a.email);message.textContent=shortSystemNotice(publicText('Password reset email sent.'));}catch(error){message.textContent=error.message;}};
     const logout=$('accountSignOut');if(logout)logout.onclick=signOutCurrentSession;
     const pushToggle=$('accountPushToggle');if(pushToggle&&!pushToggle.disabled){pushToggle.onclick=toggleBrowserPush;refreshPushControl();}
     wireMatchReminders($('routePanel')?.querySelector('[data-match-reminders]'));
@@ -11650,6 +11842,13 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     })[locale]||'No odds available';
   }
   function resultsSummary(){
+    if(state.resultsFilters?.category==='acca_triple'&&accaAdminVisible()){
+      const rows=accaTicketsForFilters(),wins=rows.filter(t=>t.result?.status==='won').length,
+        losses=rows.filter(t=>t.result?.status==='lost').length,voids=rows.filter(t=>t.result?.status==='void').length,
+        n=wins+losses,units=rows.reduce((sum,t)=>sum+Number(t.result?.profit_units||0),0),
+        avg=n?rows.filter(t=>t.result?.status!=='void').reduce((sum,t)=>sum+Number(t.odds),0)/n:NaN;
+      return metricCards([[publicText('Record'),`${wins}-${losses}-${voids}`,'ACCA'],[publicText('Hit rate'),n?pct(wins/n):'—','ACCA'],[publicText('Avg Odds'),Number.isFinite(avg)?avg.toFixed(2):'—','ACCA'],['ROI',n?pct(units/n):'—','1u / ticket'],[publicText('Units'),units.toFixed(2)+'u','ACCA'],[publicText('Sample'),String(rows.length),'ACCA']]);
+    }
     const filters=state.resultsFilters||{},rows=filteredResults(filters),category=filters.category||'all',m=localResultMetrics(rows,category,filters);
     const membership=selectedResultsMembership(filters);
     const missingMemberRules=resultsMembershipRulesMissing(membership);
@@ -11661,7 +11860,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       &&filters.dateFrom===currentDay&&(filters.dateTo||filters.dateFrom)===currentDay
       &&!filters.tour&&!filters.surface;
     const todayTotal=(filters.window==='today'||exactCurrentBettingDay)
-      &&category==='all'&&!statsHaveExcludedMarkets()
+      &&category==='all'&&tennisOfferScope(filters)==='all'&&!statsHaveExcludedMarkets()
       &&(availableResultCategories().length===orderedResultCategories().length
         ||(!isAdminAccount()&&state.feed?.entitlements?.member_daily_pick_count!=null))
         &&!missingMemberRules ?todayPublishedPickCount(membership):null;
@@ -11679,6 +11878,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       ['ROI',m.roi==null?'—':pct(m.roi),lcopy('1u per settled prediction with an accepted quote','1u na každú vyhodnotenú predikciu s platným kurzom','1u na každou vyhodnocenou predikci s platným kurzem')],
       [publicText('Units'),m.unitSample?`${m.profit>=0?'+':''}${m.profit.toFixed(2)}u`:'—',lcopy('settled profit','vyhodnotený zisk','vyhodnocený zisk')],
       [publicText('Sample'),sampleValue,sampleNote],
+      ...(tennisReceiptUiEnabled()?(()=>{const c=tennisReceiptSummary(settledPublishedEntries(rows,category,filters,true));return [['CLV',c.mean==null?'—':`${c.mean>=0?'+':''}${c.mean.toFixed(2)}%`,lcopy(`Verified sample ${c.sample}; minimum 30`,`Overená vzorka ${c.sample}; minimum 30`,`Ověřený vzorek ${c.sample}; minimum 30`)]];})():[]),
     ]);
   }
   function primeDetailCard(m,index=0){
@@ -11686,14 +11886,14 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const avatar=(src,name)=>playerAvatarHtml(src,name,m.tour,'','player-avatar');
     const metrics=[[publicText('Odds'),Number.isFinite(m.odds)?m.odds.toFixed(2):'—'],[lcopy('History','História','Historie'),dataDepthMetric(m.raw||{})],[publicText('Surface'),surfaceSampleLabel(m.raw||{})]];
     const metricHtml=metrics.map(([label,value])=>{const raw=String(value);const tone=raw.trim().startsWith('+')?' metric-positive':raw.trim().startsWith('-')?' metric-negative':'';return `<span class="card-metric${tone}"><small>${escapeHtml(label)}</small><strong>${escapeHtml(raw)}</strong></span>`}).join('');
-    return `<article class="prediction-card featured detail-pick-card match-card-v3"><div class="card-meta match-card-meta"><span class="tour">${escapeHtml(m.tour)} ${escapeHtml(m.tournament)}</span><span class="time">${timeDateHtml(m.date,'card-time-stack')}</span><span class="surface">${escapeHtml(String(m.surface||'').replaceAll('_',' ').toUpperCase())}</span></div><div class="players-row match-players-row"><div class="player">${avatar(photo1,m.p1)}<strong class="player-name">${escapeHtml(m.p1)}</strong></div><div class="vs match-vs">VS</div><div class="player">${avatar(photo2,m.p2)}<strong class="player-name">${escapeHtml(m.p2)}</strong></div></div><div class="pick-row match-pick-row"><div class="pick-copy"><small>${escapeHtml(lcopy('BlinQ prediction','Naša predikcia','Naše predikce'))}</small><strong class="pick-name">${escapeHtml(m.pick)}</strong></div><div class="pick-score"><div class="probability">${pct(m.probability)}</div><span class="confidence ${escapeHtml(m.confidence)}">${escapeHtml(confidenceLabel(m.confidence))}</span></div></div><div class="card-metrics-bar match-kpi-bar">${metricHtml}</div></article>`;
+    return `<article class="prediction-card featured detail-pick-card match-card-v3"><div class="card-meta match-card-meta"><span class="tour">${escapeHtml(m.tour)} ${escapeHtml(m.tournament)}</span><span class="time">${timeDateHtml(m.date,'card-time-stack')}</span><span class="surface">${escapeHtml(String(m.surface||'').replaceAll('_',' ').toUpperCase())}</span></div><div class="players-row match-players-row"><div class="player">${avatar(photo1,m.p1)}<strong class="player-name">${escapeHtml(m.p1)}</strong></div><div class="vs match-vs">VS</div><div class="player">${avatar(photo2,m.p2)}<strong class="player-name">${escapeHtml(m.p2)}</strong></div></div><div class="pick-row match-pick-row"><div class="pick-copy"><small>${escapeHtml(lcopy('BlinQ prediction','Naša predikcia','Naše predikce'))}</small><strong class="pick-name">${escapeHtml(m.pick)}</strong>${winnerWaveNote(m.raw)?'<small class="winner-wave-note">'+escapeHtml(winnerWaveNote(m.raw))+'</small>':''}</div><div class="pick-score"><div class="probability">${pct(m.probability)}</div><span class="confidence ${escapeHtml(m.confidence)}">${escapeHtml(confidenceLabel(m.confidence))}</span></div></div><div class="card-metrics-bar match-kpi-bar">${metricHtml}</div></article>`;
   }
   function detailCards(rows,key){
     // Only the dashboard is a preview. The full TOP page must show every
     // server-authorized qualifying selection, never a hidden 3-5 card cap.
     const cap=key==='top_daily'?(Array.isArray(rows)?rows.length:0):Math.max(3,Math.min(5,Number(state.ui?.dashboard?.detail_pick_limit)||5));
     const list=(rows||[]).slice(0,cap);
-    if(!list.length)return `<div class="state-card">${escapeHtml(publicText('No published predictions are available in this section yet.'))}</div>`;
+    if(!list.length)return `<div class="state-card">${escapeHtml(shortSystemNotice(publicText('No published predictions are available in this section yet.')))}</div>`;
     const cards=key==='prime'?list.map(primeDetailCard).join(''):list.map((row,index)=>marketPreviewCard(row,key,index,false)).join('');
     return `<div class="detail-picks-grid">${cards}</div><div class="detail-picks-foot"><span>${escapeHtml(publicText(`Showing ${list.length} of ${(rows||[]).length} published pick${(rows||[]).length===1?'':'s'}.`))}</span><button type="button" class="btn btn-ghost" data-route="predictions">${escapeHtml(publicText('← Dashboard'))}</button></div>`;
   }
@@ -11724,9 +11924,9 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       const calibrated=Number(row?.blinq_probability);
       const hasCalibrated=row?.blinq_probability!==null&&row?.blinq_probability!==undefined&&Number.isFinite(calibrated);
       const depth=Number(row?.data_depth);
-      const probability=hasCalibrated?calibrated:
+      const probability=row.winner_wave?marketProbability(row):hasCalibrated?calibrated:
         Number.isFinite(m.probability)&&Number.isFinite(depth)?0.5+(m.probability-0.5)*depth:null;
-      const hasPrediction=Number.isFinite(probability)&&probability>=.5&&probability<1&&m.pickId;
+      const hasPrediction=Number.isFinite(probability)&&probability>=(row.winner_wave?0:.5)&&probability<1&&m.pickId;
       const status=selectedIds.has(event)
         ?lcopy('Published TOP selection','Publikovaný TOP tip','Publikovaný TOP tip')
         :valueIds.has(event)?'VALUE'
@@ -11736,7 +11936,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         :lcopy('Not confirmed in your visible TOP selection','Nepotvrdené vo vašej zobrazenej TOP ponuke','Nepotvrzeno ve vaší zobrazené TOP nabídce');
       const summary=hasPrediction?`${escapeHtml(m.pick)} · ${Math.round(probability*1000)/10}%`:
         escapeHtml(lcopy('No score','Bez skóre','Bez skóre'));
-      return `<div class="route-sub route-rules"><strong>${escapeHtml(m.p1)} (#${rankOf(row,'player1')}) – ${escapeHtml(m.p2)} (#${rankOf(row,'player2')})</strong><span>${summary} · ${escapeHtml(status)}</span></div>`;
+      return `<div class="route-sub route-rules"><strong>${escapeHtml(m.p1)} (#${rankOf(row,'player1')}) – ${escapeHtml(m.p2)} (#${rankOf(row,'player2')})</strong><span>${summary} · ${escapeHtml(status)}${winnerWaveNote(row)?' · '+escapeHtml(winnerWaveNote(row)):''}</span></div>`;
     }).join('');
     return `<section class="route-sub"><h3>${escapeHtml(lcopy('TOP 20 head-to-head coverage','Duel dvoch hráčov TOP 20','Duel dvou hráčů TOP 20'))}</h3><p>${escapeHtml(lcopy('Sports predictions from your authorized match board, independent of the TOP betting offer. A non-TOP status is not a new bet or an invented price.','Športové predikcie z vášho oprávneného prehľadu zápasov, oddelene od stávkovej ponuky TOP. Stav mimo TOP nie je nový tip ani vymyslený kurz.','Sportovní predikce z vašeho oprávněného přehledu zápasů, odděleně od sázkové nabídky TOP. Stav mimo TOP není nový tip ani smyšlený kurz.'))}</p>${rows}</section>`;
   }
@@ -12228,7 +12428,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         <div class="comparator-player-grid">
           ${[0,1].map(side=>`<label class="comparator-player-field ${s.players[side]?'is-selected':''}"><span>${escapeHtml(side===0?lcopy('Player 1','Hráč 1','Hráč 1'):lcopy('Player 2','Hráč 2','Hráč 2'))}</span><input type="search" id="comparatorPlayer${side}" data-comparator-input="${side}" autocomplete="off" placeholder="${escapeHtml(lcopy('Type a name…','Napíš meno…','Napiš jméno…'))}" value="${escapeHtml(comparatorPlayerLabel(s.players[side]))}"/>${s.players[side]?`<small class="comparator-player-confirmed">✓ ${escapeHtml(lcopy('selected','vybraný','vybraný'))}${Number(s.players[side]?.rank)>0?` · #${escapeHtml(String(s.players[side].rank))}`:''}</small>`:''}<div id="comparatorSearch${side}" role="status" aria-live="polite">${comparatorSearchHtml(side)}</div></label>`).join('')}
         </div>
-        ${s.error?`<div class="comparator-inline-message" role="alert">${escapeHtml(s.error)}</div>`:''}
+        ${s.error?`<div class="comparator-inline-message" role="alert">${escapeHtml(shortSystemNotice(s.error))}</div>`:''}
         <div class="comparator-actions"><button class="btn btn-primary" type="submit" ${s.loading?'disabled':''}>${escapeHtml(s.loading?lcopy('Comparing…','Porovnávam…','Porovnávám…'):lcopy('Compare','Porovnať','Porovnat'))}</button></div>
       </form>
       ${s.loading?'<div class="compare-skeleton" role="status" aria-label="Načítavanie"></div>':comparatorResultHtml(s.result)}
@@ -12353,7 +12553,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     if(route==='admin'){
       // Both CSV downloads require the complete authorized Results ledger.
       if(state.feed?.results_boot_partial&&!fullResultsError)loadCompleteResults();
-      host.innerHTML=renderAdminRoute();wireAdmin();if(state.adminTab==='accounts'){loadAdminUsers();loadAdminAccountActivity();loadAdminTelemetry();}if(state.adminTab==='projects'){loadAdminProjectGroups();loadAdminUsers();loadAdminInsights();loadAdminInfoResults();}if(state.adminTab==='system')loadAdminDiagnostics();if(state.adminTab==='calibration')loadAdminCalibration();if(state.adminTab==='bracketreport')loadAdminBracketReport();return;}
+      host.innerHTML=renderAdminRoute();wireAdmin();if(state.adminTab==='accounts'){loadAdminUsers();loadAdminAccountActivity();loadAdminTelemetry();loadAdminPwaUsage();}if(state.adminTab==='projects'){loadAdminProjectGroups();loadAdminUsers();loadAdminInsights();loadAdminInfoResults();}if(state.adminTab==='system')loadAdminDiagnostics();if(state.adminTab==='calibration')loadAdminCalibration();if(state.adminTab==='bracketreport')loadAdminBracketReport();return;}
     if(route==='bracket'){
       if(!bracketPageAllowed()){host.innerHTML=lockedRouteHtml(routeMeta.bracket[1],firstBracketUnlockPlan());return;}
       window.BlinqBracket.open(host,
@@ -12403,7 +12603,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         const loading=needsFull?'Načítavam úplnú históriu Results…':
           (needsToday?'Načítavam dnešné výsledky…':resultsLoadingRecentText(resultsWindowRecentDays()));
         // Filters stay usable, so a shorter period can be picked while waiting.
-        body=(resultsAccessAllowed()?renderResultsFilters():'')+'<div class="state-card" role="status">'+escapeHtml(error||loading)+'</div>';
+        body=(resultsAccessAllowed()?renderResultsFilters():'')+'<div class="state-card" role="status">'+escapeHtml(shortSystemNotice(error||loading))+'</div>';
         if(!error)loadRequestedResults();
       }else{
       // An empty Today result is a valid outcome of the selected filters.
@@ -12417,7 +12617,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     else if(route==='tournaments'){const names=[...new Set((feed.upcoming||[]).map(x=>x.tournament).filter(Boolean))].sort();body=`<div class="static-copy">${names.length?names.map(x=>`<span class="data-pill">${escapeHtml(x)}</span>`).join(''):escapeHtml(publicText('No upcoming tournament coverage is currently published.'))}</div>`;}
     else if(route==='players'){const names=[...new Set((feed.upcoming||[]).flatMap(x=>[x.player1?.name,x.player2?.name]).filter(Boolean))].sort();body=`<div class="static-copy">${names.length?names.map(x=>`<span class="data-pill">${escapeHtml(x)}</span>`).join(''):escapeHtml(publicText('No upcoming players are currently published.'))}</div>`;}
     else if(route==='stats'&&state.feed?.results_boot_partial){
-      body='<div class="state-card">'+escapeHtml(fullResultsError||'Načítavam úplnú históriu Results…')+'</div>';
+      body='<div class="state-card">'+escapeHtml(shortSystemNotice(fullResultsError||'Načítavam úplnú históriu Results…'))+'</div>';
       if(!fullResultsError)loadCompleteResults();
     }
     else if(route==='stats') body=metricCards([[publicText('Vyhodnotené predikcie'),String(p.n??0),publicText('Published and scored')],[publicText('Accuracy'),p.accuracy!=null?pct(p.accuracy):'—',publicText('Observed results')],['Log loss',number(p.log_loss),publicText('Lower is better')],[publicText('Brier score'),number(p.brier_score),publicText('Probability quality')]])+`<div class="route-sub"><h3>${escapeHtml(publicText('Results'))}</h3>${renderResults()}</div>`;
@@ -12616,6 +12816,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     state.insights=[];state.insightsUnread=0;state.insightsLoading=false;state.insightsStorageUnavailable=false;
     state.userLiveRadarStatus=null;state.userLiveRadarLoading=false;state.liveRadarHeartbeat=null;state.privateUpdatesBusy=false;state.privateUpdatesLastPoll=0;
     state.adminUsers=null;state.adminUsersLoading=false;state.adminUsersError='';state.adminUsersWarning='';state.adminSelectedUser=null;
+    state.adminPwaUsage=null;state.adminPwaUsageLoading=false;state.adminPwaUsageError='';
     state.adminFactoryPolling=false;state.adminFactoryRevision=0;state.adminTraining=null;state.adminTrainingBusy=false;state.adminTrainingMessage="";state.adminModelLab=null;state.adminModelLabBusy=false;state.adminModelLabMessage='';state.adminDiagnostics=null;state.adminDiagnosticsLoading=false;state.adminCollectionUi=null;state.adminCalibration=null;state.adminCalibrationLoading=false;state.adminCalibrationError='';state.adminInsights=null;state.adminInsightsLoading=false;state.adminInsightsError='';state.adminInsightEditingId='';state.adminLiveRadarStatus=null;state.adminLiveRadarLoading=false;
     state.railMatch=null;state.previewPlan=null;renderLevelPreviewBar();state.demoFeedBackup=null;state.demoMode=false;state.dashboardVisibility=null;state.pushConfig=null;state.pushBusy=false;
     state.projectGroups=[];state.projectGroupsLoading=false;state.projectGroupsError='';state.activeProjectGroupId='';
@@ -13117,7 +13318,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
 
   // Notices carry no full stops: the last one goes, sentences inside are joined with a middle dot.
-  function statusText(message){return String(message||'').trim().replace(/([^.])\.$/,'$1').replace(/([^.])\. +(?=\p{Lu})/gu,'$1 · ');}
+  function statusText(message){if(smallUiLeftoversEnabled())return shortSystemNotice(message);return String(message||'').trim().replace(/([^.])\.$/,'$1').replace(/([^.])\. +(?=\p{Lu})/gu,'$1 · ');}
   let statusTimer=0;
   function showStatus(message){
     const n=$('statusBanner'),text=statusText(message);

@@ -12462,3 +12462,120 @@ body#blinqPremium .account-notify .account-push-actions span:empty{display:none}
   .blinq-update button { padding:0 13px; font-size:13px; }
 }
 .blinq-update button:focus-visible { outline:2px solid white; outline-offset:2px; }
+
+.winner-wave-note { display:block; font-size:.75rem; white-space:normal; overflow-wrap:anywhere; }
+.winner-wave-detail { display:grid; gap:.3rem; padding:.75rem 1rem; border:1px solid rgba(139,202,170,.2); border-radius:14px; }
+.winner-wave-detail p { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.35rem 1rem; margin:0; }
+.winner-wave-detail strong { font-variant-numeric:tabular-nums; }
+
+/* ACCA ticket keeps Glass styling but has its own one-ticket structure. */
+body#blinqPremium #dailyHub .table-scroller.acca-table-hidden{display:none!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium #accaHubTicket{
+ display:block!important;width:100%!important;min-width:0!important;max-width:100%!important;
+ grid-column:1/-1!important;box-sizing:border-box!important;margin:0!important;padding:0!important;
+}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium .prediction-card.acca-ticket{
+ display:grid!important;grid-template-columns:minmax(0,1fr)!important;grid-template-areas:none!important;
+ width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important;
+ gap:12px!important;padding:14px!important;text-align:left!important;align-items:stretch!important;justify-items:stretch!important;
+ background:rgba(5,25,20,.82)!important;border:1px solid rgba(139,202,170,.20)!important;border-radius:14px!important;
+}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium .acca-ticket>div{grid-column:1/-1!important;width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium .acca-ticket .card-meta{
+ display:flex!important;flex-wrap:wrap!important;gap:6px 12px!important;align-items:center!important;
+ justify-content:space-between!important;width:100%!important;min-width:0!important;white-space:normal!important;margin:0!important;
+}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium .acca-ticket .card-metrics-bar{
+ display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important;
+ width:100%!important;min-width:0!important;padding:0!important;margin:0!important;
+}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium .acca-ticket .card-metric{
+ display:grid!important;grid-template-columns:minmax(0,1fr)!important;align-content:center!important;gap:4px!important;
+ min-width:0!important;max-width:100%!important;padding:9px 10px!important;
+ border:1px solid rgba(139,202,170,.20)!important;border-radius:10px!important;
+ background:rgba(6,24,20,.36)!important;white-space:normal!important;text-align:left!important;
+}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium .acca-ticket .card-metric>small,
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium .acca-ticket .card-metric>strong{
+ display:block!important;min-width:0!important;max-width:100%!important;white-space:normal!important;overflow-wrap:anywhere!important;
+}
+body#blinqPremium .acca-ticket .card-metric>small{font-size:.76rem!important;color:#a6c2b8!important}
+body#blinqPremium .acca-ticket .card-metric>strong{font-variant-numeric:tabular-nums;font-size:.92rem!important;line-height:1.35!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium .acca-ticket .acca-ticket-legs{
+ display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:7px!important;width:100%!important;min-width:0!important;
+}
+
+/* Optional tennis receipts: no change to default-off views. */
+.tennis-receipt-tag {
+  display:block;
+  font-size: .73rem;
+  font-weight: 600;
+  color: #a5c2b8;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.tennis-receipt-tag.correct { color: #5ef0a7; }
+.tennis-receipt-tag.wrong { color: #ff9a9a; }
+.tennis-receipt-scope-note { font-size:.72rem; color:#a5c2b8; white-space: normal; }
+@media (max-width:767px) {
+  #tennisResultsOffer { min-height:44px; }
+}
+
+/* D2: truthful source/settlement copy, present only with the opt-in flag. */
+body#blinqPremium .tennis-projection-label {
+  display:block;color:#a6c4b8;font-size:10px;line-height:1.35;
+  white-space:normal;overflow-wrap:anywhere;margin-top:3px;
+}
+body#blinqPremium .market-card > .tennis-projection-label,
+body#blinqPremium .ace-detail-shell > .tennis-projection-label {padding:0 12px}
+body#blinqPremium #dailyHub .hub-pick-stack .tennis-projection-label {
+  display:block!important;width:100%!important;font-size:10px!important;
+  color:#a6c4b8!important;text-transform:none!important;letter-spacing:normal!important;
+}
+
+/* #2275: opt-in status above update; the controls align with the status,
+   not the second line. Retain the native 44px controls and glass styling. */
+html body#blinqPremium footer.site-footer.site-footer-minimal.footer-two-line-status-v1,
+html body#blinqPremium:not(.blinq-admin) footer.site-footer.site-footer-minimal.footer-two-line-status-v1 {
+  display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,max-content)!important;
+  align-items:start!important;column-gap:8px!important;row-gap:0!important;
+}
+html body#blinqPremium .site-footer-minimal.footer-two-line-status-v1 #footerSystemStatus,
+html body#blinqPremium:not(.blinq-admin) .site-footer-minimal.footer-two-line-status-v1 #footerSystemStatus {
+  display:grid!important;min-width:0!important;align-content:start!important;align-items:start!important;
+  grid-template-columns:minmax(0,1fr)!important;gap:0!important;
+}
+html body#blinqPremium .footer-two-line-status-v1 .footer-system-health {
+  align-items:center!important;min-height:44px!important;min-width:0!important;
+}
+html body#blinqPremium .footer-two-line-status-v1 .footer-system-divider {display:none!important}
+html body#blinqPremium .footer-two-line-status-v1 #footerFeedUpdate {width:auto!important;padding-inline-start:0!important}
+html body#blinqPremium .footer-two-line-status-v1 #footerHealthLabel {white-space:normal!important;overflow-wrap:anywhere}
+html body#blinqPremium .site-footer-minimal.footer-two-line-status-v1 .footer-right,
+html body#blinqPremium:not(.blinq-admin) .site-footer-minimal.footer-two-line-status-v1 .footer-right {
+  width:auto!important;max-width:100%!important;align-content:start!important;align-items:center!important;
+  flex-wrap:nowrap!important;padding-inline-start:0!important;border-inline-start:0!important;gap:4px!important;
+}
+@media(max-width:540px){
+  html body#blinqPremium footer.site-footer.site-footer-minimal.footer-two-line-status-v1,
+  html body#blinqPremium:not(.blinq-admin) footer.site-footer.site-footer-minimal.footer-two-line-status-v1 {
+    grid-template-columns:minmax(84px,1fr) minmax(0,60%)!important;
+  }
+  html body#blinqPremium .footer-two-line-status-v1 .footer-install .footer-control-face {max-width:100%;overflow-wrap:anywhere;font-size:10px;padding-inline:5px}
+  html body#blinqPremium .footer-two-line-status-v1 .footer-install {min-width:0}
+}
+html body#blinqPremium .footer-two-line-status-v1 #footerSystemStatus .footer-system-health {grid-column:1!important;grid-row:1!important}
+html body#blinqPremium .footer-two-line-status-v1 #footerSystemStatus #footerFeedUpdate {grid-column:1!important;grid-row:2!important}
+
+/* Private admin-only PWA statistics, in the existing glass account panel. */
+body#blinqPremium .admin-pwa-usage .admin-pwa-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+body#blinqPremium .admin-pwa-usage .admin-pwa-grid article{min-width:0;padding:12px 14px;border:1px solid #1a4b3d;border-radius:10px;background:#05251f;display:grid;gap:6px;overflow-wrap:anywhere}
+body#blinqPremium .admin-pwa-usage .admin-pwa-grid span{color:#a5c2b8;font-size:12px}
+body#blinqPremium .admin-pwa-usage .admin-pwa-grid strong{color:#e4f7ef;font-size:24px;font-variant-numeric:tabular-nums}
+body#blinqPremium .admin-pwa-usage h4{margin:16px 0 8px;color:#cce9df;font-size:14px}
+body#blinqPremium .admin-pwa-usage .admin-pwa-status{color:#9bcdb9;font-size:12px;margin:0 0 12px}
+body#blinqPremium .admin-pwa-usage .admin-activity-foot{margin:12px 0 0;color:#a5c2b8;line-height:1.55}
+@media(max-width:767px){
+  body#blinqPremium .admin-pwa-usage .admin-pwa-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  body#blinqPremium .admin-pwa-usage .admin-activity-head-actions button{min-height:44px}
+}

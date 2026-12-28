@@ -356,6 +356,10 @@ def collect(state, now, get=None, pause=None, key=None, clock=None):
             doubles += pairs
             markets[DOUBLES_SECTION] += pairs
             for name, matches in sections(book, events, captured).items():
+                if os.environ.get("BLINQ_SK_LAG_V1_ENABLED") == "true" and name == "vitaz":
+                    # Exact per-page response receipt, never the end of the scan.
+                    for match in matches:
+                        match["captured_at"] = captured.isoformat()
                 markets[name] += matches
         offer += rows
         report[book] = {"status": status[book], "events": sum(len(events) for events, _ in pages[book]), "events_with_aces": sum("lines" in row for row in rows),
@@ -377,13 +381,20 @@ def collect(state, now, get=None, pause=None, key=None, clock=None):
     if not successful_pages:
         result["status"] = "unavailable"
         return result
+    archive_name = f"pages/{now:%Y-%m-%d-%H%M%S}-pulse-sk"
+    archived_board = {"schema": 1, "captured_at": observed.isoformat(),
+                      "coverage": coverage,
+                      "price": ["market", "period", "outcome", "line", "name", "odds"], "sections": markets}
     try:
-        state.archive(f"pages/{now:%Y-%m-%d-%H%M%S}-pulse-sk",
-                      {"schema": 1, "captured_at": observed.isoformat(),
-                       "coverage": coverage,
-                       "price": ["market", "period", "outcome", "line", "name", "odds"], "sections": markets})
+        state.archive(archive_name, archived_board)
     except Exception as error:  # The aces offer for the model is already saved.
         result["archive"] = type(error).__name__
+    else:
+        if os.environ.get("BLINQ_SK_LAG_V1_ENABLED") == "true":
+            from sk_lag_live import after_archive
+            result["sk_lag_shadow"] = after_archive(
+                state, archive_name, archived_board,
+                clock=clock or (lambda: datetime.now(timezone.utc)))
     return result
 
 
@@ -732,18 +743,27 @@ def quota_sample(result, now):
 
 def main():
     from tennis_state import State
-    if not os.environ.get(KEY, "").strip():
+    import pulse_free_keys as free
+    if not free.enabled() and not os.environ.get(KEY, "").strip():
         raise SystemExit(f"Secret {KEY} is not configured")
     now = datetime.now(timezone.utc)
-    result = collect(State("pulse-sk"), now, clock=lambda: datetime.now(timezone.utc))
-    if result["calls"] and os.getenv("RUNNER_TEMP"):
-        from tbt.providers.quota_sample import _stage
-        _stage("pulse", quota_sample(result, now))
+    if free.enabled():
+        result = free.collect(State("pulse-sk"), now, fetch, pause=time.sleep,
+                              clock=lambda: datetime.now(timezone.utc))
+        if os.getenv("RUNNER_TEMP"):
+            from tbt.providers.quota_sample import _stage
+            for pool, sample in free.quota_samples(result, now).items():
+                _stage(pool, sample)
+    else:
+        result = collect(State("pulse-sk"), now, clock=lambda: datetime.now(timezone.utc))
+        if result["calls"] and os.getenv("RUNNER_TEMP"):
+            from tbt.providers.quota_sample import _stage
+            _stage("pulse", quota_sample(result, now))
     print(json.dumps(result, ensure_ascii=False, indent=1))  # counts only
     if os.getenv("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
             out.write("### Slovenské kurzy a hranice\n```json\n" + json.dumps(result, ensure_ascii=False, indent=1) + "\n```\n")
-    if result["status"] == "unavailable":
+    if result["status"] == "unavailable" and not free.enabled():
         raise SystemExit("No Slovak bookmaker could be read")
 
 

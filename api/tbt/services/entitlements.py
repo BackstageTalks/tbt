@@ -1644,6 +1644,8 @@ def filter_feed_for_access(payload: dict, access: dict, ui_config: dict | None =
     # Results and selected picks are independently copied by the access gates
     # below; keep the unfiltered upcoming list detached for full-access tiers.
     result=dict(payload)
+    if manifest["plan"]!="admin":
+        result.pop("acca_triple",None)
     if manifest["plan"] in {"elite", "legend", "goat", "admin"}:
         result["upcoming"] = deepcopy(payload.get("upcoming", []))
 
@@ -1769,7 +1771,7 @@ def filter_feed_for_access(payload: dict, access: dict, ui_config: dict | None =
         for row in payload.get("upcoming",[]):
             if not isinstance(row,dict) or str(row.get("event_id") or "") not in permitted_ids: continue
             copy=deepcopy(row)
-            for key in ("winner_id","signals","quality","betting","model_version"): copy.pop(key,None)
+            for key in ("winner_id","signals","quality","betting","model_version","winner_wave"): copy.pop(key,None)
             for player_key in ("player1","player2"):
                 player=copy.get(player_key)
                 if isinstance(player,dict): player.pop("probability",None)

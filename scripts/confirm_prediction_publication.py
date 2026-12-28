@@ -433,10 +433,23 @@ def main(argv=None):
         from offer_start_check import emit_offer_start_check
         emit_offer_start_check(daily_snapshot, confirmed)
     write_json(directory / "daily_offer_snapshot.json", daily_snapshot)
-    store.upload_bundle([
-        directory / "ledger.json",
-        directory / "daily_offer_snapshot.json",
-    ])
+    bundle = [directory / "ledger.json", directory / "daily_offer_snapshot.json"]
+    from tbt.services import acca_triple
+    if acca_triple.enabled() and acca_triple.KEY in deployed_feed:
+        try:
+            from actual_start_archive import verify_private_destination
+            if store.repository != "BackstageTalks/tbt-data" or not verify_private_destination():
+                raise RuntimeError("ACCA private archive unverified")
+            store.download(extra_names=(acca_triple.ASSET,), required_names=(acca_triple.ASSET,),
+                           require_bundle_manifest=True)
+            path = directory / acca_triple.ASSET
+            confirmed_acca = acca_triple.confirm(read_json(path,None),
+                deployed_feed[acca_triple.KEY].get("ticket"), now=now)
+            write_json(path,confirmed_acca)
+            bundle.append(path)
+        except Exception as exc:
+            print(json.dumps({"acca_confirmation_unavailable":type(exc).__name__}),flush=True)
+    store.upload_bundle(bundle)
     start_check_inputs = {} if args.check_offer_starts else None
     if start_check_inputs is None:
         snapshot_readback = verify_uploaded_offer_snapshot(args.data_repository, daily_snapshot)
