@@ -28,7 +28,7 @@ jobs:
           def get(kind,path):
               global count
               for attempt in range(2):
-                  if count>=86: raise StopIteration()
+                  if count>=26: raise StopIteration()
                   count+=1
                   time.sleep(.4+attempt*2)
                   try:
@@ -80,8 +80,9 @@ jobs:
                   if age<0:d=today+dt.timedelta(days=-1-age)
                   for day in ([d,d+dt.timedelta(days=1)] if age>=0 else [d]):
                       t=f'{day.day}/{day.month}/{day.year}'
+                      if day.year<2026 and day.weekday()==5:continue
                       board=get('daily','matches/odds/'+t).get('odds') or {}
-                      for country in (['Spain','Germany'] if age>=0 else ['Spain','Germany','USA','International']):
+                      for country in ['Germany']:
                           raw=get('schedule',f'category/{ids[country]}/events/'+t)
                           names=Counter()
                           c=Counter()
@@ -89,7 +90,7 @@ jobs:
                               if dt.datetime.fromtimestamp(e.get('startTimestamp') or 0,dt.timezone.utc).date()!=day:continue
                               lg=league(e)
                               names[lg]+=1
-                              if lg.lower() not in ('liga acb','liga endesa','acb','bbl','basketball bundesliga','easycredit bbl','bundesliga','nba','euroleague'):continue
+                              if lg.lower() not in ('liga acb','liga endesa','acb','germany bbl','basketball bundesliga','easycredit bbl','bundesliga','nba','euroleague'):continue
                               i=str(e['id'])
                               done=e['status']['type']=='finished'
                               pre=e['startTimestamp']>time.time() and e['status']['type']=='notstarted'
@@ -98,7 +99,7 @@ jobs:
                               if pre or done:sample[lg,pre].append((not ot,i,e))
                           log(day,country,dict(c),names.most_common(6) if not c else '')
               for (lg,pre),pool in sorted(sample.items(),key=lambda x:not x[0][1]):
-                  for _,i,e in sorted(pool,key=lambda x:x[0])[:2 if pre else 3]:
+                  for _,i,e in sorted(pool,key=lambda x:x[0])[:2 if pre else 2]:
                       path='match/'+i+'/'
                       z=get('all',path+'odds/1/all')
                       ms=[m for m in z.get('markets') or [] if pair(m)]
