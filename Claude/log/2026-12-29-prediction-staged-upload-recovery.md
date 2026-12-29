@@ -1,0 +1,6 @@
+# Prediction staged upload recovery
+
+- **Change:** bound the existing prediction-only staged replacement upload by size; no clobber. Reconcile complete all-state inventory after uncertain outcomes, accepting only exact uploaded SHA-256 and size with canonical identity unchanged. Only a real process timeout plus proven absence permits one retry. A late conflicting/duplicate write or transient network failure can reconcile exact bytes, never trigger another upload.
+- **Checks:** 64 offline tests across the five release modules, including timeout, absent/existing/incomplete/mismatched candidate, delayed duplicate, malformed inventory, auth/rate refusal, and generic guard/rollback coverage. No provider or production write. Actual CI and production recovery remain unverified.
+- **Risk:** GitHub inventory must be complete and valid; unknown or conflicting state stops publication and leaves existing guarded rollback/manifest behavior in place. Conservative timeout can abort a slow upload. Canonical CDB, training, journal and new-name upload paths are unchanged.
+- **Rollback:** revert this PR's code and test changes to restore the prior generic staged upload path; leave any existing transaction journal and rollback aliases to the established verified recovery procedure. No manual asset deletion or bypass.

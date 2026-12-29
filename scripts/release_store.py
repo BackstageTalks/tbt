@@ -752,7 +752,11 @@ class ReleaseStore:
                     stderr, re.I)
                 allowed_status = all(code in {"409", "422"} or code.startswith("5")
                                      for code in statuses)
-                ambiguous = bool(statuses or _TRANSIENT_GH_ERROR.search(stderr))
+                # gh can detect the duplicate locally before making a PUT,
+                # in which case there is no HTTP status in its diagnostic.
+                duplicate = re.search(
+                    r"\basset under the same name already exists:", stderr, re.I)
+                ambiguous = bool(statuses or duplicate or _TRANSIENT_GH_ERROR.search(stderr))
                 if denied or not allowed_status or not ambiguous:
                     raise RuntimeError("Prediction candidate upload failed: " +
                                        _redact(stderr)[:500])

@@ -367,7 +367,7 @@ def prediction_stage(tmp_path, monkeypatch):
             assert staged_path.name.startswith("blinq-candidate-")
             uploads.append(staged_path.name)
             behavior = mode.pop(0)
-            if behavior in ("timeout_exact", "success", "500_exact", "422_exact", "409_exact", "reset_exact", "422_mismatch", "auth_exact", "rate_exact"):
+            if behavior in ("timeout_exact", "success", "500_exact", "422_exact", "409_exact", "reset_exact", "422_mismatch", "auth_exact", "rate_exact", "cli_duplicate_exact", "cli_duplicate_mismatch"):
                 store.upload([staged_path])
             elif behavior == "timeout_starter":
                 remote[staged_path.name] = {"id": 321, "name": staged_path.name,
@@ -380,7 +380,7 @@ def prediction_stage(tmp_path, monkeypatch):
                 remote[staged_path.name]["size"] += 1
             if behavior.startswith("timeout"):
                 raise subprocess.TimeoutExpired(args, timeout)
-            if behavior == "422_mismatch":
+            if behavior in ("422_mismatch", "cli_duplicate_mismatch"):
                 remote[staged_path.name]["digest"] = "sha256:" + "0" * 64
             errors = {
                 "500_exact": "HTTP 500",
@@ -398,6 +398,9 @@ def prediction_stage(tmp_path, monkeypatch):
                 "bare_rate_timeout": "API rate limit exceeded; timeout",
                 "not_found_reset": "HTTP 404 connection reset",
                 "unknown_http_reset": "HTTP 400 connection reset",
+                "cli_duplicate_exact": "asset under the same name already exists: [candidate]",
+                "cli_duplicate_mismatch": "asset under the same name already exists: [candidate]",
+                "cli_duplicate_absent": "asset under the same name already exists: [candidate]",
             }
             if behavior in errors:
                 return subprocess.CompletedProcess(args, 1, "", errors[behavior])
@@ -430,6 +433,7 @@ def prediction_stage(tmp_path, monkeypatch):
     (["timeout_exact"], 1), (["timeout_absent", "success"], 2),
     (["500_exact"], 1), (["409_exact"], 1), (["reset_exact"], 1),
     (["timeout_absent", "422_exact"], 2),
+    (["timeout_absent", "cli_duplicate_exact"], 2),
 ])
 def test_prediction_stage_reconciles_exact_before_swap(prediction_stage, behaviors, expected):
     store, path, remote, uploads, _timeouts, mode, _reads, actions = prediction_stage
@@ -455,6 +459,8 @@ def test_prediction_stage_reconciles_exact_before_swap(prediction_stage, behavio
     (["auth"], "normal", 1),
     (["rate"], "normal", 1),
     (["timeout_absent", "422_mismatch"], "normal", 2),
+    (["timeout_absent", "cli_duplicate_mismatch"], "normal", 2),
+    (["cli_duplicate_absent"], "normal", 1),
     (["reset_absent"], "normal", 1),
     (["cli_timeout_absent"], "normal", 1),
     (["rate_timeout"], "normal", 1),
