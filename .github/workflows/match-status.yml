@@ -156,12 +156,30 @@ jobs:
             exit 0
           fi
           since="$(date -u +%Y-%m-%d)T06:00:00Z"
-          runs="$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/health-morning.yml/runs" -f event=workflow_dispatch -f branch=main -f per_page=20)"
-          jq -e '.workflow_runs | type == "array"' <<<"$runs" >/dev/null
-          if jq -e --arg since "$since" '.workflow_runs | any(.created_at >= $since)' <<<"$runs" >/dev/null; then
-            echo "Morning health check already dispatched today."
-            exit 0
-          fi
+          # A failed check may retry once. Never infer absence from an incomplete
+          # response or override cancellation, a manual rerun or a pending check.
+          runs="$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/health-morning.yml/runs" -f event=workflow_dispatch -f branch=main -f "created=>=$since" -f per_page=20)"
+          decision="$(jq -ser --arg since "$since" '
+            if length != 1 then error("Expected one run listing") else .[0] end |
+            if (.workflow_runs | type) != "array" or .total_count != (.workflow_runs | length)
+              or any(.workflow_runs[]; (.created_at | type) != "string"
+                or (.created_at | startswith($since[0:14]) | not)
+                or (.created_at | test("^[0-9-]{10}T06:[0-5][0-9]:[0-5][0-9]Z$") | not)
+                or (.status | type) != "string" or (.run_attempt | type) != "number")
+            then error("Incomplete morning check history")
+            elif .total_count == 0 then "first"
+            elif .total_count == 1 and (.workflow_runs[0] |
+                .run_attempt == 1 and .status == "completed" and
+                (.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure"))
+            then "retry"
+            else "skip" end' <<<"$runs")"
+          case "$decision" in
+            first|retry) ;;
+            skip) echo "Morning health check already dispatched today."; exit 0 ;;
+            *) echo "Unexpected morning check decision." >&2; exit 1 ;;
+          esac
+          [[ "$(date -u +%H)" == "06" ]] || exit 0
+          echo "Morning health check attempt: $decision"
           gh workflow run health-morning.yml --repo "$GITHUB_REPOSITORY" --ref main
 
       - name: Dispatch private calibration monitor every six hours

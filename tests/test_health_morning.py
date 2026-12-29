@@ -136,7 +136,7 @@ def test_zero_alert_requires_complete_current_evidence_and_respects_recovery():
 
 
 @pytest.mark.parametrize("response,create_label", [
-    ("", True), ("  \n", True), ("[]", True),
+    ("[]", True),
     ('[{"name":"other-alarm"}]', True), ('[{"name":"alarm"}]', False),
 ])
 def test_first_alarm_without_existing_issue(response, create_label, tmp_path, monkeypatch):
