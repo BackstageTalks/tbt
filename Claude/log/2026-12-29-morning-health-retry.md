@@ -14,3 +14,10 @@ malformed and multiple response fixtures. No live dispatch or alarm test.
 Risk is an extra read-only check after failure and another comment on the
 existing alarm if the first delivery succeeded but the job failed later.
 Revert this PR to restore the previous dispatch and reporting behavior.
+
+Follow-up for #2222. An unwritable step summary reproduced IsADirectoryError
+before issue delivery on d997d2f. Treat only summary I/O failure as a generic
+warning. The issue path still propagates failures. With a simulated unwritable
+summary the test observes one comment and the expected alarm body without
+disclosing the path. Morning and dispatch tests passed locally (139 tests,
+10 subtests). Revert this follow-up to restore strict summary writes.

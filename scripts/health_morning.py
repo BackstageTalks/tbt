@@ -405,8 +405,12 @@ def main():
     findings = "\n".join("- " + error for error in sorted(errors))
     # Preserve the safe aggregate independently of issue/label permissions.
     if os.getenv("GITHUB_STEP_SUMMARY"):
-        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-            print("### " + TITLE, findings or "Bez zistení.", sep="\n\n", file=summary)
+        try:
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+                print("### " + TITLE, findings or "Bez zistení.", sep="\n\n", file=summary)
+        except OSError:
+            # The auxiliary summary must never block the primary issue alarm.
+            print("::warning::Nepodarilo sa uložiť súhrn rannej kontroly.")
     if not errors:
         return
     body = Path(os.environ["RUNNER_TEMP"]) / "health-alarm.md"

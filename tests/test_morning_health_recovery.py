@@ -153,3 +153,22 @@ def test_verified_price_outage(both, upcoming, alarm, monkeypatch, capsys):
     assert bool(findings) == alarm
     if alarm:
         assert any("0/5" in finding for finding in findings)
+
+
+def test_summary_failure_still_delivers_alarm(monkeypatch, tmp_path, capsys):
+    alarm_env(monkeypatch, tmp_path)
+    # A directory is not writable as a summary file, even for privileged runners.
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path))
+    commands = []
+
+    def github(*args):
+        if args[:2] == ("issue", "list"):
+            return json.dumps([{"number": 123, "title": health.TITLE}])
+        commands.append(args)
+
+    monkeypatch.setattr(health, "gh", github)
+    health.main()
+    assert [cmd[:3] for cmd in commands] == [("issue", "comment", 123)]
+    assert "Komparátor" in (tmp_path / "health-alarm.md").read_text(encoding="utf-8")
+    output = capsys.readouterr().out
+    assert "::warning::" in output and str(tmp_path) not in output
