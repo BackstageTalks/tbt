@@ -218,7 +218,7 @@ def valid_match(r,day,rank,stamp):
             and (r["score"] is None or sorted(r["score"]) in ([0,3],[1,3],[2,3])))
 
 
-def valid_yield_quote(row):
+def valid_yield_quote(row,stamp):
     """Optional first Slovak price from the trusted TT publisher, not informational odds.
 
     It was known at issue, at most ten minutes old, or it is the first one seen before kickoff.
@@ -233,7 +233,7 @@ def valid_yield_quote(row):
             return False
         frozen, seen, start = (datetime.fromisoformat(v) for v in (row["observed"],q["observed"],row["start"]))
         return (frozen.tzinfo is not None and seen.tzinfo is not None
-                and frozen-seen<=timedelta(minutes=10) and seen<start
+                and frozen-seen<=timedelta(minutes=10) and seen<start and seen<=stamp
                 and any(b["book"]==q["book"] and b["price"]==q["price"] for b in row["books"]))
     except (TypeError,ValueError,KeyError,OverflowError):
         return False
@@ -254,7 +254,7 @@ def validate_winners(days, current, stamp):
             if (not valid_match(r,day,n,stamp) or not isinstance(books,list) or len(books)>len(BOOKS)
                     or not all(isinstance(b,dict) and set(b)=={"book","price"} and b["book"] in BOOKS
                                and type(b["price"]) in (int,float) and isfinite(b["price"]) and b["price"]>1 for b in books)
-                    or len({b["book"] for b in books})!=len(books) or not valid_yield_quote(r)):
+                    or len({b["book"] for b in books})!=len(books) or not valid_yield_quote(r,stamp)):
                 raise ValueError("winner")
 
 
