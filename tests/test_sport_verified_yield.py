@@ -37,3 +37,11 @@ def test_separate_admin_switch_validation():
             tt_board.validate_cards({"tabs":{},"verified_yield":value})
         with pytest.raises(ValueError):
             handball_board.validate_cards({"verified_yield":value})
+
+def test_quote_must_be_observed_by_board_generation():
+    after = NOW.isoformat()
+    exact = row(books=[BOOK],yield_quote=dict(QUOTE,observed=after))
+    assert tt_board.validate(board([exact]),NOW)
+    future = row(books=[BOOK],yield_quote=dict(QUOTE,observed="2026-12-23T12:00:01Z"))
+    with pytest.raises(ValueError):
+        tt_board.validate(board([future]),NOW)
