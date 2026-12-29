@@ -219,7 +219,10 @@ def valid_match(r,day,rank,stamp):
 
 
 def valid_yield_quote(row):
-    """Optional sanitized receipt from the trusted TT publisher, not informational odds."""
+    """Optional first Slovak price from the trusted TT publisher, not informational odds.
+
+    It was known at issue, at most ten minutes old, or it is the first one seen before kickoff.
+    """
     if "yield_quote" not in row:
         return True
     q = row["yield_quote"]
@@ -228,9 +231,9 @@ def valid_yield_quote(row):
                 or q["book"] not in ("Niké SK","Fortuna SK")
                 or type(q["price"]) not in (int,float) or not isfinite(q["price"]) or q["price"]<=1):
             return False
-        frozen, seen = (datetime.fromisoformat(v) for v in (row["observed"],q["observed"]))
+        frozen, seen, start = (datetime.fromisoformat(v) for v in (row["observed"],q["observed"],row["start"]))
         return (frozen.tzinfo is not None and seen.tzinfo is not None
-                and timedelta(0)<=frozen-seen<=timedelta(minutes=10)
+                and frozen-seen<=timedelta(minutes=10) and seen<start
                 and any(b["book"]==q["book"] and b["price"]==q["price"] for b in row["books"]))
     except (TypeError,ValueError,KeyError,OverflowError):
         return False

@@ -19,10 +19,11 @@ test('TT only priced settlements enter YIELD, informational quotes do not',()=>{
 });
 test('TT rejects late, stale, wrong book, extreme and mismatched receipt prices',()=>{
  const f=sandbox();
- for(const q of [{...lock.yield_quote,observed:'2026-12-28T10:00:01Z'},{...lock.yield_quote,observed:'2026-12-28T09:49:59Z'},
+ for(const q of [{...lock.yield_quote,observed:'2026-12-28T11:00:00Z'},{...lock.yield_quote,observed:'2026-12-28T09:49:59Z'},
  {...lock.yield_quote,book:'Tipsport',price:1.9},{...lock.yield_quote,price:1.61},{...lock.yield_quote,price:Infinity}]){
   assert.equal(f.ttYieldPrice({...lock,yield_quote:q}),null);
  }
+ assert.equal(f.ttYieldPrice({...lock,yield_quote:{...lock.yield_quote,observed:'2026-12-28T10:59:59Z'}}),1.6);
  const old=sandbox(false);
  assert.equal(old.ttOutcome(lock).profit,null);
  assert.equal(old.ttSummary([{...lock,winner:false,price:1.6}]).n,1);

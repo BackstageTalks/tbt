@@ -3935,7 +3935,8 @@
     const q=p.yield_quote;
     if(!q||!['Niké SK','Fortuna SK'].includes(q.book)||!Number.isFinite(q.price)||q.price<=1)return null;
     const frozen=Date.parse(p.observed),seen=Date.parse(q.observed),start=Date.parse(p.start);
-    if(!(Number.isFinite(frozen)&&Number.isFinite(seen)&&frozen<start&&seen<=frozen&&frozen-seen<=600000))return null;
+    // The first Slovak price: known at issue (at most ten minutes old) or the first one before kickoff.
+    if(!(Number.isFinite(frozen)&&Number.isFinite(seen)&&frozen<start&&seen<start&&frozen-seen<=600000))return null;
     return Array.isArray(p.books)&&p.books.some(b=>b.book===q.book&&b.price===q.price)?q.price:null;
   }
   function sportYieldSummary(items,outcome,priceOf){
