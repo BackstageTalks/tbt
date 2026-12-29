@@ -741,10 +741,19 @@ class ReleaseStore:
                 timed_out = True
             if not timed_out and result.returncode:
                 stderr = result.stderr.strip()
-                # Auth, rate limits and unknown failures are not retried.
-                # Preserve exact read-back recovery after explicit server 5xx.
-                if (re.search(r"HTTP\s+(401|403|404|429)\b", stderr, re.I)
-                        or not re.search(r"HTTP\s+5[0-9]{2}\b", stderr, re.I)):
+                # A timed-out first PUT can complete after the absence
+                # observation and race the no-clobber retry (409/422).
+                # Network errors and server failures may likewise follow
+                # committed bytes. Only reconcile exact existing bytes;
+                # these result codes never authorize any further attempt.
+                statuses = re.findall(r"\bHTTP\s+(\d{3})\b", stderr, re.I)
+                denied = re.search(
+                    r"rate limit|unauthorized|authentication|forbidden|not found|bad credentials",
+                    stderr, re.I)
+                allowed_status = all(code in {"409", "422"} or code.startswith("5")
+                                     for code in statuses)
+                ambiguous = bool(statuses or _TRANSIENT_GH_ERROR.search(stderr))
+                if denied or not allowed_status or not ambiguous:
                     raise RuntimeError("Prediction candidate upload failed: " +
                                        _redact(stderr)[:500])
             assets = self._prediction_candidate_inventory()

@@ -367,7 +367,7 @@ def prediction_stage(tmp_path, monkeypatch):
             assert staged_path.name.startswith("blinq-candidate-")
             uploads.append(staged_path.name)
             behavior = mode.pop(0)
-            if behavior in ("timeout_exact", "success", "500_exact"):
+            if behavior in ("timeout_exact", "success", "500_exact", "422_exact", "409_exact", "reset_exact", "422_mismatch", "auth_exact", "rate_exact"):
                 store.upload([staged_path])
             elif behavior == "timeout_starter":
                 remote[staged_path.name] = {"id": 321, "name": staged_path.name,
@@ -380,10 +380,27 @@ def prediction_stage(tmp_path, monkeypatch):
                 remote[staged_path.name]["size"] += 1
             if behavior.startswith("timeout"):
                 raise subprocess.TimeoutExpired(args, timeout)
-            if behavior == "500_exact":
-                return subprocess.CompletedProcess(args, 1, "", "HTTP 500")
-            if behavior in ("auth", "rate"):
-                return subprocess.CompletedProcess(args, 1, "", "HTTP 401" if behavior == "auth" else "HTTP 429")
+            if behavior == "422_mismatch":
+                remote[staged_path.name]["digest"] = "sha256:" + "0" * 64
+            errors = {
+                "500_exact": "HTTP 500",
+                "422_exact": "HTTP 422 asset already exists",
+                "409_exact": "HTTP 409 conflict",
+                "422_mismatch": "HTTP 422 asset already exists",
+                "reset_exact": "connection reset by peer",
+                "reset_absent": "connection reset by peer",
+                "cli_timeout_absent": "connection timed out",
+                "auth": "HTTP 401",
+                "auth_exact": "HTTP 401 connection reset",
+                "rate_exact": "HTTP 429 timeout",
+                "rate": "HTTP 429",
+                "rate_timeout": "HTTP 429 connection timed out",
+                "bare_rate_timeout": "API rate limit exceeded; timeout",
+                "not_found_reset": "HTTP 404 connection reset",
+                "unknown_http_reset": "HTTP 400 connection reset",
+            }
+            if behavior in errors:
+                return subprocess.CompletedProcess(args, 1, "", errors[behavior])
             return subprocess.CompletedProcess(args, 0, "", "")
         assert args[0] == "api"
         assert timeout <= 30
@@ -411,7 +428,8 @@ def prediction_stage(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("behaviors,expected", [
     (["timeout_exact"], 1), (["timeout_absent", "success"], 2),
-    (["500_exact"], 1),
+    (["500_exact"], 1), (["409_exact"], 1), (["reset_exact"], 1),
+    (["timeout_absent", "422_exact"], 2),
 ])
 def test_prediction_stage_reconciles_exact_before_swap(prediction_stage, behaviors, expected):
     store, path, remote, uploads, _timeouts, mode, _reads, actions = prediction_stage
@@ -436,6 +454,13 @@ def test_prediction_stage_reconciles_exact_before_swap(prediction_stage, behavio
     (["timeout_absent", "timeout_absent"], "normal", 2),
     (["auth"], "normal", 1),
     (["rate"], "normal", 1),
+    (["timeout_absent", "422_mismatch"], "normal", 2),
+    (["reset_absent"], "normal", 1),
+    (["cli_timeout_absent"], "normal", 1),
+    (["rate_timeout"], "normal", 1),
+    (["bare_rate_timeout"], "normal", 1),
+    (["not_found_reset"], "normal", 1),
+    (["unknown_http_reset"], "normal", 1),
 ])
 def test_prediction_stage_fails_closed_before_canonical_swap(prediction_stage, behaviors, read, expected):
     store, path, remote, uploads, _timeouts, mode, reads, actions = prediction_stage
@@ -479,3 +504,18 @@ def test_prediction_stage_single_cli_attempt_does_not_retry_rate_limit(tmp_path,
     assert result.returncode == 1
     assert len(calls) == 1
     assert calls[0][1]["timeout"] == 123
+
+
+@pytest.mark.parametrize("behavior", ["auth_exact", "rate_exact"])
+def test_prediction_stage_explicit_denial_never_accepts_even_existing_exact_candidate(
+        prediction_stage, behavior):
+    store, path, remote, uploads, timeout_calls, mode, _reads, actions = prediction_stage
+    old = remote[path.name].copy()
+    mode.append(behavior)
+    with pytest.raises(RuntimeError, match="Prediction candidate upload failed"):
+        store._guarded_publish(path, "a" * 32)
+    assert len(uploads) == 1
+    assert len(timeout_calls) == 1  # no inventory read or retry after explicit denial
+    assert remote[uploads[0]]["body"] == path.read_bytes()
+    assert remote[path.name] == old
+    assert not actions
