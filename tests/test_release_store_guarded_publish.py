@@ -336,3 +336,146 @@ def test_candidate_only_debris_kept_without_readback(tmp_path):
     with pytest.raises(RuntimeError, match="Candidate-only"):
         store.recover_interrupted_swaps()
     assert set(remote) == before
+
+@pytest.fixture
+def prediction_stage(tmp_path, monkeypatch):
+    """The actual guarded publisher, with a fake remote asset inventory."""
+    import json
+    import subprocess
+    import release_store
+
+    path = tmp_path / "ledger.json"
+    path.write_bytes(b"new ledger")
+    store, remote = make_store(tmp_path, existing=(path.name,))
+    store.tag = "tbt-predictions-v1"
+    uploads = []
+    timeout_calls = []
+    mode = []
+    read_modes = []
+    actions = []
+    old_api = store._asset_api
+
+    def api(method, asset_id, **kwargs):
+        actions.append((method, asset_id, kwargs))
+        return old_api(method, asset_id, **kwargs)
+
+    def cli(args, timeout):
+        timeout_calls.append(timeout)
+        if args[:2] == ("release", "upload"):
+            assert "--clobber" not in args
+            staged_path = Path(args[3])
+            assert staged_path.name.startswith("blinq-candidate-")
+            uploads.append(staged_path.name)
+            behavior = mode.pop(0)
+            if behavior in ("timeout_exact", "success", "500_exact"):
+                store.upload([staged_path])
+            elif behavior == "timeout_starter":
+                remote[staged_path.name] = {"id": 321, "name": staged_path.name,
+                                            "state": "starter", "size": 0}
+            elif behavior == "timeout_mismatch":
+                store.upload([staged_path])
+                remote[staged_path.name]["digest"] = "sha256:" + "0" * 64
+            elif behavior == "timeout_size":
+                store.upload([staged_path])
+                remote[staged_path.name]["size"] += 1
+            if behavior.startswith("timeout"):
+                raise subprocess.TimeoutExpired(args, timeout)
+            if behavior == "500_exact":
+                return subprocess.CompletedProcess(args, 1, "", "HTTP 500")
+            if behavior in ("auth", "rate"):
+                return subprocess.CompletedProcess(args, 1, "", "HTTP 401" if behavior == "auth" else "HTTP 429")
+            return subprocess.CompletedProcess(args, 0, "", "")
+        assert args[0] == "api"
+        assert timeout <= 30
+        if "--jq" in args:
+            return subprocess.CompletedProcess(args, 0, "123", "")
+        assert "--paginate" in args and "--slurp" in args
+        behavior = read_modes.pop(0) if read_modes else "normal"
+        if behavior == "timeout":
+            raise subprocess.TimeoutExpired(args, timeout)
+        inventory = [[{k: v for k, v in a.items() if k != "body"}
+                      for a in remote.values()]]
+        if behavior == "malformed":
+            inventory = [{"unexpected": "page"}]
+        elif behavior == "duplicate":
+            inventory[0].append(inventory[0][0])
+        elif behavior == "moved":
+            inventory[0][0]["id"] = 900
+        return subprocess.CompletedProcess(args, 0, json.dumps(inventory), "")
+
+    monkeypatch.setattr(store, "_prediction_stage_command", cli, raising=False)
+    monkeypatch.setattr(store, "_asset_api", api)
+    monkeypatch.setattr(release_store, "_GH_TIMEOUT_SECONDS", 1800)
+    return store, path, remote, uploads, timeout_calls, mode, read_modes, actions
+
+
+@pytest.mark.parametrize("behaviors,expected", [
+    (["timeout_exact"], 1), (["timeout_absent", "success"], 2),
+    (["500_exact"], 1),
+])
+def test_prediction_stage_reconciles_exact_before_swap(prediction_stage, behaviors, expected):
+    store, path, remote, uploads, _timeouts, mode, _reads, actions = prediction_stage
+    mode.extend(behaviors)
+    old_id = remote[path.name]["id"]
+    result = store._guarded_publish(path, "a" * 32)
+    assert len(uploads) == expected
+    assert len(set(uploads)) == 1
+    assert remote[path.name]["body"] == path.read_bytes()
+    assert result[1] == old_id
+    assert len(actions) == 2  # guarded rename only; cleanup is still caller's job
+
+
+@pytest.mark.parametrize("behaviors,read,expected", [
+    (["timeout_starter"], "normal", 1),
+    (["timeout_mismatch"], "normal", 1),
+    (["timeout_size"], "normal", 1),
+    (["timeout_absent"], "timeout", 1),
+    (["timeout_absent"], "malformed", 1),
+    (["timeout_absent"], "duplicate", 1),
+    (["timeout_absent"], "moved", 1),
+    (["timeout_absent", "timeout_absent"], "normal", 2),
+    (["auth"], "normal", 1),
+    (["rate"], "normal", 1),
+])
+def test_prediction_stage_fails_closed_before_canonical_swap(prediction_stage, behaviors, read, expected):
+    store, path, remote, uploads, _timeouts, mode, reads, actions = prediction_stage
+    old = remote[path.name].copy()
+    mode.extend(behaviors)
+    reads.append(read)
+    with pytest.raises((RuntimeError, ValueError)):
+        store._guarded_publish(path, "a" * 32)
+    assert len(uploads) == expected
+    assert remote[path.name] == old
+    assert not actions
+
+
+def test_prediction_stage_size_aware_bounded_without_affecting_generic_gh(monkeypatch):
+    import release_store
+    monkeypatch.setattr(release_store, "_GH_TIMEOUT_SECONDS", 1800)
+    assert ReleaseStore._prediction_stage_timeout(1) == 121
+    ledger_timeout = ReleaseStore._prediction_stage_timeout(230_000_000)
+    assert 500 < ledger_timeout < 840
+    limit = ReleaseStore._prediction_stage_timeout(10**12)
+    assert limit * 2 + 30 * 4 <= 1800
+    assert release_store._GH_TIMEOUT_SECONDS == 1800
+    monkeypatch.setattr(release_store, "_GH_TIMEOUT_SECONDS", 80)
+    assert ReleaseStore._prediction_stage_timeout(230_000_000) == 80
+
+
+def test_prediction_stage_single_cli_attempt_does_not_retry_rate_limit(tmp_path, monkeypatch):
+    import subprocess
+    import release_store
+
+    store, _remote = make_store(tmp_path)
+    calls = []
+
+    def run(command, **kwargs):
+        calls.append((command, kwargs))
+        return subprocess.CompletedProcess(command, 1, "", "HTTP 429")
+
+    monkeypatch.setattr(release_store.subprocess, "run", run)
+    result = store._prediction_stage_command(
+        ("release", "upload", "synthetic", "/tmp/candidate"), 123)
+    assert result.returncode == 1
+    assert len(calls) == 1
+    assert calls[0][1]["timeout"] == 123

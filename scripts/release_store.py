@@ -664,6 +664,107 @@ class ReleaseStore:
             and int(asset.get("size") or -1) == path.stat().st_size
         )
 
+    @staticmethod
+    def _prediction_stage_timeout(size):
+        # Allow a 120s setup margin plus a conservative 512 KiB/s transfer
+        # (a 230 MB asset gets about 9 minutes). Two uploads plus four bounded
+        # inventory calls cost at most 1800s, not two 30-minute hangs.
+        return max(1, min(_GH_TIMEOUT_SECONDS, 840,
+                          120 + (size + 524287) // 524288))
+
+    def _prediction_stage_command(self, args, timeout):
+        """One CLI operation, without an implicit retry of a write."""
+        _count_gh(args)
+        return subprocess.run(["gh", *map(str, args)], capture_output=True,
+                              text=True, timeout=timeout)
+
+    def _prediction_candidate_inventory(self):
+        """Complete paginated inventory incl. unfinished assets.
+
+        Absence from the uploaded-only view is not proof of absence: GitHub
+        may retain an unfinished ('starter') asset after a failed upload.
+        Fail closed on any malformed page or duplicate identity.
+        """
+        def read(*args):
+            try:
+                result = self._prediction_stage_command(
+                    args, min(30, max(1, _GH_TIMEOUT_SECONDS)))
+            except subprocess.TimeoutExpired:
+                raise RuntimeError("Prediction candidate inventory timed out") from None
+            if result.returncode:
+                raise RuntimeError("Prediction candidate inventory failed: " +
+                                   _redact(result.stderr.strip())[:500])
+            return result.stdout
+
+        release_id = int(read("api", f"repos/{self.repository}/releases/tags/{self.tag}",
+                              "--jq", ".id").strip())
+        if release_id <= 0:
+            raise ValueError("Invalid prediction release ID")
+        pages = json.loads(read(
+            "api", "--paginate", "--slurp",
+            f"repos/{self.repository}/releases/{release_id}/assets?per_page=100",
+        ))
+        if not isinstance(pages, list) or not pages:
+            raise ValueError("Invalid prediction candidate inventory")
+        assets, ids = {}, set()
+        for page in pages:
+            if not isinstance(page, list):
+                raise ValueError("Invalid prediction candidate inventory page")
+            for asset in page:
+                if not isinstance(asset, dict):
+                    raise ValueError("Invalid prediction candidate inventory asset")
+                name, asset_id = asset.get("name"), asset.get("id")
+                if (not isinstance(name, str) or not name or name in assets
+                        or type(asset_id) is not int or asset_id <= 0 or asset_id in ids
+                        or not isinstance(asset.get("state"), str)):
+                    raise ValueError("Ambiguous prediction candidate inventory")
+                assets[name] = asset
+                ids.add(asset_id)
+        return assets
+
+    def _upload_prediction_candidate(self, staged_path, original, old):
+        """Recover one unique prediction staging upload after confirmed absence.
+
+        Never use --clobber: even a stale inventory cannot authorize deleting
+        an asset that appears between the observation and the next upload.
+        The guarded caller still owns rollback, renames, and manifest commit.
+        """
+        candidate = staged_path.name
+        timeout = self._prediction_stage_timeout(staged_path.stat().st_size)
+        args = ("release", "upload", self.tag, str(staged_path),
+                "--repo", self.repository)
+        for attempt in range(2):
+            timed_out = False
+            try:
+                result = self._prediction_stage_command(args, timeout)
+            except subprocess.TimeoutExpired:
+                timed_out = True
+            if not timed_out and result.returncode:
+                stderr = result.stderr.strip()
+                # Auth, rate limits and unknown failures are not retried.
+                # Preserve exact read-back recovery after explicit server 5xx.
+                if (re.search(r"HTTP\s+(401|403|404|429)\b", stderr, re.I)
+                        or not re.search(r"HTTP\s+5[0-9]{2}\b", stderr, re.I)):
+                    raise RuntimeError("Prediction candidate upload failed: " +
+                                       _redact(stderr)[:500])
+            assets = self._prediction_candidate_inventory()
+            canonical = assets.get(original.name)
+            if (not canonical or canonical.get("state") != "uploaded"
+                    or any(canonical.get(k) != old.get(k)
+                           for k in ("id", "digest", "size"))):
+                raise RuntimeError("Canonical prediction asset changed during staging")
+            asset = assets.get(candidate)
+            if asset is not None:
+                if (asset.get("state") == "uploaded"
+                        and self._verified_asset(assets, candidate, original)):
+                    return asset
+                raise RuntimeError("Prediction candidate exists but is not verified")
+            if not timed_out or attempt:
+                raise RuntimeError("Prediction candidate upload not verified")
+            print("Prediction candidate upload timed out; verified absence, retrying once",
+                  file=sys.stderr)
+        raise AssertionError("unreachable prediction candidate upload")
+
     def _guarded_publish(self, path, token):
         """Stage bytes before renaming the previous canonical asset.
 
@@ -691,14 +792,18 @@ class ReleaseStore:
         with tempfile.TemporaryDirectory() as staged_dir:
             staged_path = Path(staged_dir) / candidate
             shutil.copyfile(path, staged_path)
-            try:
-                self.upload([staged_path])  # A unique filename; never clobbers canonical.
-            except RuntimeError:
-                # A 5xx can happen after a successful upload. Accept only the
-                # exact server-side SHA-256 and byte count, not just an HTTP code.
-                if not self._verified_asset(self._release_asset_inventory(), candidate, path):
-                    raise
-        staged = self._release_asset_inventory().get(candidate)
+            if (self.repository == "BackstageTalks/tbt-data"
+                    and self.tag == "tbt-predictions-v1"):
+                staged = self._upload_prediction_candidate(staged_path, path, old)
+            else:
+                try:
+                    self.upload([staged_path])  # A unique filename; never clobbers canonical.
+                except RuntimeError:
+                    # A 5xx can happen after a successful upload. Accept only the
+                    # exact server-side SHA-256 and byte count, not just an HTTP code.
+                    if not self._verified_asset(self._release_asset_inventory(), candidate, path):
+                        raise
+                staged = self._release_asset_inventory().get(candidate)
         if not staged or not self._verified_asset({candidate: staged}, candidate, path):
             raise RuntimeError(f"Staged release asset verification failed: {name}")
 
