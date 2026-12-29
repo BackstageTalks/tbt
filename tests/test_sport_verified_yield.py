@@ -39,9 +39,16 @@ def test_separate_admin_switch_validation():
             handball_board.validate_cards({"verified_yield":value})
 
 def test_quote_must_be_observed_by_board_generation():
-    after = NOW.isoformat()
-    exact = row(books=[BOOK],yield_quote=dict(QUOTE,observed=after))
-    assert tt_board.validate(board([exact]),NOW)
-    future = row(books=[BOOK],yield_quote=dict(QUOTE,observed="2026-12-23T12:00:01Z"))
-    with pytest.raises(ValueError):
-        tt_board.validate(board([future]),NOW)
+    # The upload arrives an hour later. Compare instants even across UTC offsets.
+    generated = "2026-12-23T11:00:00Z"
+    exact = row(books=[BOOK],yield_quote=dict(QUOTE,observed="2026-12-23T12:00:00+01:00"))
+    assert tt_board.validate(board([exact],generated=generated),NOW)
+    future = row(books=[BOOK],yield_quote=dict(QUOTE,observed="2026-12-23T11:00:00.000001Z"))
+    with pytest.raises(ValueError,match="winner"):
+        tt_board.validate(board([future],generated=generated),NOW)
+
+def test_quote_at_kickoff_is_invalid_even_on_a_later_board():
+    kickoff = "2026-12-23T10:00:00Z"
+    r = row(start=kickoff,books=[BOOK],yield_quote=dict(QUOTE,observed=kickoff))
+    with pytest.raises(ValueError,match="winner"):
+        tt_board.validate(board([r]),NOW)
