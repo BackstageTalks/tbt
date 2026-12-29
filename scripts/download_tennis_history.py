@@ -653,6 +653,12 @@ def _only_itf_denied(exc, match, now):
             and provider_history_phase(measured) == provider_history_phase(now) == "day")
 
 
+def _continue_regular_after_itf_cap(auto, empty_events, match):
+    """Only normal auto discovery may skip an exhausted *separate* ITF run cap."""
+    return bool(auto and empty_events is not None and empty_events.preferred_year is not None
+                and match_is_itf_like(match))
+
+
 def _record_budget_stop(report, exc):
     report["budget_stopped"] = 1
     if isinstance(exc, SharedBudgetExhausted):
@@ -1260,6 +1266,7 @@ def main():
                     day_hit=paid_statistics.has_day_hit if paid_statistics.stop_empty_day else None,
                     policy=paid_statistics.policy, preferred_year=selected_year)
             itf_denied = False
+            itf_run_cap_deferred = False
             empty_events = paid_statistics if auto else None
             # Crons backfill first at night only. By day a block follows an exhausted
             # queue, never close to a tennis refresh, or the owner starts one by hand.
@@ -1288,8 +1295,9 @@ def main():
                     # A calendar day costs six calls and may prove statistics already paid for.
                     statistics_queue_termination = "backfill_transfer"
                     break
-                if itf_denied and match_is_itf_like(match):
-                    report["itf_after_denial_skipped"] += 1
+                if (itf_denied or itf_run_cap_deferred) and match_is_itf_like(match):
+                    report["itf_after_run_cap_skipped" if itf_run_cap_deferred
+                           else "itf_after_denial_skipped"] += 1
                     continue
                 if daytime_itf_probe is not None and daytime_itf_probe.defer(match):
                     # No attempt, no write, no new cooldown marker: this row
@@ -1317,6 +1325,14 @@ def main():
                     # observed paid totals and the adaptive audit reconciled.
                     if statistics_adaptive_queue is not None:
                         statistics_adaptive_queue.record(match, provider.request_count - requests_before, {})
+                    # The ordinary scan can encounter ITF after deferring all
+                    # regular candidates but BEFORE the deferred regular probes.
+                    # Never spend beyond the ITF cap; skip only that scope.
+                    # Global/purpose/deadline errors still propagate below.
+                    if _continue_regular_after_itf_cap(auto, empty_events, match):
+                        itf_run_cap_deferred = True
+                        report["itf_run_cap_regular_continuation"] = 1
+                        continue
                     break
                 except RequestBudgetExceeded as exc:
                     if statistics_adaptive_queue is not None:
@@ -1405,6 +1421,7 @@ def main():
             else:
                 queue_done = True
                 statistics_queue_termination = (
+                    "itf_run_cap" if itf_run_cap_deferred else
                     "itf_denied" if itf_denied else
                     "prior_empty_probe_limit" if auto and empty_events.not_asked else
                     "ordinary_exhausted")
@@ -1412,6 +1429,7 @@ def main():
             statistics_queue_checkpointed = True
             if auto:
                 report["eligible_queue_empty"] = int(queue_done and not itf_denied
+                                                      and not itf_run_cap_deferred
                                                       and not empty_events.not_asked)
                 now = datetime.now(timezone.utc)
                 backfill_due = (backfill_due and not itf_denied
@@ -1431,7 +1449,7 @@ def main():
                     new_limit = day_calendar_limit(
                         now, cutoff=os.getenv("BLINQ_API_AUTOFILL_STOP_AT_UTC", ""),
                         morning_confirmed=os.getenv("BLINQ_CDB_FILL_MORNING_CONFIRMED") == "true",
-                        queue_exhausted=queue_done, itf_denied=itf_denied,
+                        queue_exhausted=queue_done and not itf_run_cap_deferred, itf_denied=itf_denied,
                         unsafe_attempt=unsafe_statistics_attempt,
                         useful_gain=bool(statistics_value["new_statistic_values"] or
                                          expected_statistics or expected_per_set),

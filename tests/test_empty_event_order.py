@@ -291,3 +291,74 @@ def test_current_year_itf_cannot_consume_probes_before_older_regular(match_facto
         assert provider.request_count == 5 and budget.requests == 0
         assert order.probe_yielded == 5 and order.empty_prefix_stop
         assert order.not_asked == len(candidates) - 5
+
+
+def test_ordinary_itf_cap_does_not_preempt_positive_regular_deferred_probes(match_factory):
+    from types import SimpleNamespace
+    from scripts.download_tennis_history import _continue_regular_after_itf_cap
+    from itf_enrichment_budget import ItfEnrichmentBudget, ItfEnrichmentCapReached
+    from tbt.providers.budget import RequestBudgetExceeded
+    from tbt.tour_scope import match_is_itf_like
+
+    # Regular rows have already been deferred by a mature empty day; current ITF
+    # rows are ordinary, so they are yielded BEFORE the regular deferred phase.
+    def run(maximum, total, deadline_after=None):
+        regular = [_night_row(match_factory, f"r{i}", "atp", 2022, f"r{i}") for i in range(25)]
+        itf = [_match(match_factory, f"i{i}", when=datetime(2026, 8, 1, 12, tzinfo=timezone.utc),
+                      event=f"i{i}") for i in range(25)]
+        stored = [replace(m, match_id=f"{m.match_id}-s{j}", provider_payload=_answered(False))
+                  for m in regular for j in range(2)]
+        order = EmptyEventOrder(regular + itf, stored, NOW, stop_empty_day=True,
+                                diverse_night_probe=True, preferred_year=2026)
+        provider = SimpleNamespace(request_count=0, request_limit=total)
+        budget = ItfEnrichmentBudget(maximum)
+        asked = []
+        denied = False
+        stopped = None
+        try:
+            for match in order:
+                if denied and match_is_itf_like(match):
+                    continue
+                try:
+                    with budget.for_candidate(provider, match):
+                        if deadline_after is not None and provider.request_count >= deadline_after:
+                            raise RequestBudgetExceeded("Provider deadline reached")
+                        if provider.request_count >= provider.request_limit:
+                            raise RequestBudgetExceeded("Per-run request limit exhausted")
+                        provider.request_count += 1
+                        asked.append(match.match_id)
+                        match.provider_payload = _answered(match.match_id == "r0")
+                except ItfEnrichmentCapReached:
+                    if _continue_regular_after_itf_cap(True, order, match):
+                        denied = True
+                        continue
+                    break
+        except RequestBudgetExceeded as exc:
+            stopped = str(exc)
+        assert provider.request_limit == total
+        return asked, budget.requests, order, stopped, denied
+
+    for maximum in (0, 1):
+        asked, paid_itf, order, stopped, denied = run(maximum, 50)
+        assert denied and not stopped and paid_itf == maximum
+        assert asked == [f"i{i}" for i in range(maximum)] + [f"r{i}" for i in range(PROBE)]
+        assert order.probe_yielded == PROBE  # positive regular probe keeps discovery open
+
+        # The global cap still stops the caller even after the local ITF cap
+        # was deferred, and the original provider limit is restored.
+        asked, paid_itf, _order, stopped, denied = run(maximum, 3)
+        assert stopped == "Per-run request limit exhausted" and denied and paid_itf == maximum
+        assert asked == [f"i{i}" for i in range(maximum)] + [f"r{i}" for i in range(3 - maximum)]
+
+        asked, paid_itf, _order, stopped, denied = run(maximum, 50, deadline_after=maximum + 1)
+        assert stopped == "Provider deadline reached" and denied and paid_itf == maximum
+        assert asked == [f"i{i}" for i in range(maximum)] + ["r0"]
+
+    example = _match(match_factory, "itf")
+    ordinary = EmptyEventOrder([], [], NOW, preferred_year=2026)
+    legacy = EmptyEventOrder([], [], NOW)
+    assert not _continue_regular_after_itf_cap(False, ordinary, example)
+    assert not _continue_regular_after_itf_cap(True, legacy, example)
+    assert not _continue_regular_after_itf_cap(True, None, example)
+    assert not _continue_regular_after_itf_cap(True, ordinary, _night_row(
+        match_factory, "regular", "atp", 2026, "regular"))
