@@ -10,7 +10,7 @@ statistics (23 Dec 2026: 1,087 of 1,087 such requests came back empty).
 from __future__ import annotations
 
 from collections import Counter, defaultdict, deque
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from tbt.tour_scope import match_is_itf_like
 
@@ -20,6 +20,28 @@ MONTH_MISSES = 40  # The same for a whole level in one month.
 PROBE = 20  # Deferred matches asked per run while none of them has statistics.
 SETTLED_AFTER = timedelta(days=7)  # Fresh matches may still receive statistics.
 EMPTY = "empty_whole_match_statistics"
+
+
+def priority_year(now, configured=None):
+    """The match UTC year, independent of import time; roll forward automatically."""
+    if configured in (None, ""):
+        return now.astimezone(timezone.utc).year
+    if not isinstance(configured, str) or not configured.isascii() or not configured.isdigit():
+        raise ValueError("BLINQ_CDB_PRIORITY_YEAR must be a four-digit year")
+    year = int(configured)
+    if len(configured) != 4 or not 1900 <= year <= 2100:
+        raise ValueError("BLINQ_CDB_PRIORITY_YEAR must be a four-digit year")
+    return year
+
+
+def selected_priority_year(now, phase, *, explicit_backfill, followup, configured=None):
+    if phase not in {"day", "night"} or explicit_backfill or followup:
+        return None
+    return priority_year(now, configured)
+
+
+def utc_year(match):
+    return match.scheduled_at.astimezone(timezone.utc).year
 
 
 def _answer(match):
@@ -51,7 +73,8 @@ def _groups(match):
 
 
 class EmptyEventOrder:
-    def __init__(self, candidates, stored, now, *, diverse_night_probe=False, stop_empty_day=False):
+    def __init__(self, candidates, stored, now, *, diverse_night_probe=False, stop_empty_day=False,
+                 preferred_year=None):
         self.candidates = candidates
         self.settled_before = now - SETTLED_AFTER
         self.hits, self.misses = defaultdict(int), defaultdict(int)
@@ -68,6 +91,7 @@ class EmptyEventOrder:
         self.not_asked = 0
         self.ordinary_scan_complete = False
         self.diverse_night_probe = diverse_night_probe
+        self.preferred_year = preferred_year
         # These are yielded discoveries, not paid attempts or persisted gains.
         self.discovery_yielded_by_cohort = Counter()
         for match in stored:
@@ -98,7 +122,7 @@ class EmptyEventOrder:
 
     @staticmethod
     def _probe_cohort(match):
-        return (str(match.tour or "unknown").lower(), match.scheduled_at.year)
+        return (str(match.tour or "unknown").lower(), utc_year(match))
 
     def _probe_rotations(self, groups):
         if not self.diverse_night_probe:
@@ -113,9 +137,9 @@ class EmptyEventOrder:
         for rows in groups.values():
             match = rows[0]
             tour, year = self._probe_cohort(match)
-            key = (bool(match_is_itf_like(match)), -year, tour)
+            key = (year != self.preferred_year, bool(match_is_itf_like(match)), -year, tour)
             cohorts[key].append(rows)
-        regular, itf = deque(), deque()
+        preferred, regular, itf = deque(), deque(), deque()
         for key in sorted(cohorts):
             # Prefer less-tested event days, then events/months, within each
             # cohort; stable ties retain the original ordinary priority.
@@ -123,8 +147,11 @@ class EmptyEventOrder:
             def evidence(rows):
                 return tuple(self.misses[group] for group, _ in _groups(rows[0]))
             cohort = deque(sorted(cohorts[key], key=evidence))
-            (itf if key[0] else regular).append(cohort)
-        return [regular, itf]
+            # For the selected season, cover both regular and ITF cohorts in
+            # the first rotation (regular first), before historical discovery.
+            # Every attempt still passes the separate ITF and shared budget gates.
+            (preferred if not key[0] else itf if key[1] else regular).append(cohort)
+        return [preferred, regular, itf]
 
     def __iter__(self):
         later = []

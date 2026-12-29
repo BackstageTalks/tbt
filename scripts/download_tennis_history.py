@@ -36,7 +36,7 @@ from tbt.services.tennisapi_extras_enrichment import needs_extras, enrich_event_
 
 from release_store import ReleaseStore
 from date_window import history_window
-from empty_event_order import EmptyEventOrder
+from empty_event_order import EmptyEventOrder, selected_priority_year, utc_year
 import api_pro_yield
 from hourly_extras_queue import HourlyExtrasQueue, extras_yield_guard_enabled
 from history_backfill import PROBE_DAYS, REQUEST_RESERVE, LegacyTwinFilter, next_task, rescan_days, split_years
@@ -663,7 +663,8 @@ def _record_budget_stop(report, exc):
     return str(exc)
 
 
-def auto_statistics_order(candidates, prediction_players, now, request_count=None, *, day_hit=None, policy=None):
+def auto_statistics_order(candidates, prediction_players, now, request_count=None, *, day_hit=None, policy=None,
+                          preferred_year=None):
     from collections import deque
     def within_day(match):
         # Break ties by newest UTC day. Reusable identity avoids a detail lookup.
@@ -677,7 +678,8 @@ def auto_statistics_order(candidates, prediction_players, now, request_count=Non
     for match in regular:
         players = {str(match.player1_id), str(match.player2_id)}
         tier = 0 if match.scheduled_at >= recent else 1 if players & prediction_players else 2
-        group = groups.setdefault((tier, -match.scheduled_at.year), {})
+        group = groups.setdefault((preferred_year is not None and utc_year(match) != preferred_year,
+                                   tier, -match.scheduled_at.year), {})
         group.setdefault(str(match.tour).lower(), []).append(match)
     for key in sorted(groups):
         tours = {tour: deque(sorted(rows, key=within_day))
@@ -1237,19 +1239,26 @@ def main():
             if os.getenv("BLINQ_CDB_FILL_AUTO") == "1":
                 from enrich_ace_history import _feed_player_ids
                 players = _feed_player_ids(read_json(Path(os.environ["CDB_FILL_FEED"]), {}))
+                selected_year = selected_priority_year(
+                    clock, provider_history_phase(clock),
+                    explicit_backfill=os.getenv("BLINQ_HISTORY_BACKFILL_NOW") == "true",
+                    followup=bool(os.getenv("NIGHT_FOLLOWUP_CLAIM")),
+                    configured=os.getenv("BLINQ_CDB_PRIORITY_YEAR"))
                 paid_statistics = EmptyEventOrder(
                     statistics_candidates, matches, clock,
                     stop_empty_day=(os.getenv("BLINQ_HISTORY_BACKFILL_NOW") != "true"
                                     and not os.getenv("NIGHT_FOLLOWUP_CLAIM")),
-                    diverse_night_probe=(provider_history_phase(clock) == "night"
-                                         and os.getenv("BLINQ_HISTORY_BACKFILL_NOW") != "true"
-                                         and not os.getenv("NIGHT_FOLLOWUP_CLAIM")))
+                    # The bounded discovery rotation must also protect daytime
+                    # from a prefix consisting entirely of an older cohort.
+                    diverse_night_probe=selected_year is not None, preferred_year=selected_year)
+                if selected_year is not None:
+                    report["statistics_priority_match_year"] = selected_year
                 if paid_statistics.stop_empty_day and os.getenv("CDB_YIELD_INPUT"):
                     paid_statistics.policy = api_pro_yield.load(provider_history_phase(clock), players)
                 paid_statistics.candidates = auto_statistics_order(
                     statistics_candidates, players, clock, lambda: provider.request_count,
                     day_hit=paid_statistics.has_day_hit if paid_statistics.stop_empty_day else None,
-                    policy=paid_statistics.policy)
+                    policy=paid_statistics.policy, preferred_year=selected_year)
             itf_denied = False
             empty_events = paid_statistics if auto else None
             # Crons backfill first at night only. By day a block follows an exhausted

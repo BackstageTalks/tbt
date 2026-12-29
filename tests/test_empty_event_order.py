@@ -2,7 +2,7 @@ from collections import Counter
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
-from empty_event_order import EMPTY, PROBE, EmptyEventOrder
+from empty_event_order import EMPTY, PROBE, EmptyEventOrder, priority_year, selected_priority_year, utc_year
 
 NOW = datetime(2026, 12, 22, 12, tzinfo=timezone.utc)
 
@@ -176,3 +176,76 @@ def test_an_empty_answer_right_after_the_match_does_not_close_its_day(match_fact
     assert _ask(EmptyEventOrder(fresh, stored(timedelta(hours=3)), NOW), answers) == ["x", "y"]
     fresh = [_match(match_factory, "x"), _match(match_factory, "y", event="8")]
     assert _ask(EmptyEventOrder(fresh, stored(timedelta(days=8)), NOW), answers) == ["y", "x"]
+
+
+def test_daytime_current_year_discovery_cannot_be_blocked_by_old_empty_prefix(match_factory):
+    # The observed daytime 5-empty prefix could stop before either 2026 tour.
+    old = [_night_row(match_factory, f"old{i}", "atp", 2022, f"old{i}") for i in range(25)]
+    newer = [_night_row(match_factory, f"{tour}-{i}", tour, 2026, f"{tour}-{i}")
+             for tour in ("atp", "wta") for i in range(8)]
+    stored = [replace(m, match_id=f"{m.match_id}-s{j}", provider_payload=_answered(False))
+              for m in old + newer for j in range(2)]
+    baseline = EmptyEventOrder(old + newer, stored, NOW, stop_empty_day=True)
+    answers = dict.fromkeys((m.match_id for m in old + newer), False)
+    assert _ask(baseline, answers) == [m.match_id for m in old[:5]]
+    rows = [replace(m, provider_payload={}) for m in old + newer]
+    order = EmptyEventOrder(rows, stored, NOW, stop_empty_day=True,
+                            diverse_night_probe=True, preferred_year=2026)
+    asked = _ask(order, answers)
+    assert asked == ["atp-0", "wta-0", "atp-1", "wta-1", "atp-2"]
+    assert order.empty_prefix_stop and order.probe_yielded == 5
+    assert order.not_asked == len(rows) - 5
+    assert order.discovery_yielded_by_cohort == {"atp:2026": 3, "wta:2026": 2}
+
+
+def test_current_year_probe_releases_only_positive_exact_day_and_keeps_cooldown(match_factory):
+    old = [_night_row(match_factory, f"old{i}", "atp", 2022, f"old{i}") for i in range(10)]
+    atp = [_night_row(match_factory, f"a{i}", "atp", 2026, "a") for i in range(3)]
+    wta = [_night_row(match_factory, f"w{i}", "wta", 2026, "w") for i in range(3)]
+    itf = [_match(match_factory, f"i{i}", when=datetime(2026, 8, 1, 12, tzinfo=timezone.utc),
+                  event="i") for i in range(3)]
+    cooling = [_night_row(match_factory, "cool", "atp", 2026, "cool")]
+    all_rows = old + atp + wta + itf + cooling
+    stored = [replace(m, match_id=f"{m.match_id}-s{j}", provider_payload=_answered(False))
+              for m in old + atp[:1] + wta[:1] + itf[:1] for j in range(2)]
+    # Three recently confirmed empty answers for a mature exact event/day.
+    for j in range(3):
+        m = replace(cooling[0], match_id=f"cool-s{j}", provider_payload=_answered(False))
+        m.provider_payload["_tbt_statistics"]["fetched_at"] = (NOW - timedelta(days=1)).isoformat()
+        stored.append(m)
+    order = EmptyEventOrder(all_rows, stored, NOW, stop_empty_day=True,
+                            diverse_night_probe=True, preferred_year=2026)
+    order.policy = object()  # existing verified-yield cooldown is enabled
+    answers = dict.fromkeys((m.match_id for m in all_rows), False)
+    answers.update(w0=True, w1=True, w2=True)
+    asked = _ask(order, answers)
+    assert asked[:3] == ["a0", "w0", "i0"]
+    assert asked[-2:] == ["w1", "w2"]
+    assert not ({"a1", "a2", "i1", "i2", "cool"} & set(asked))
+    assert order.cooldown_held == 1
+    assert order.recovered_yielded == 2 and order.probe_yielded <= PROBE
+    assert order.not_asked == len(all_rows) - len(asked)
+
+
+def test_priority_season_rollover_and_config_validation(match_factory):
+    import pytest
+    from scripts.download_tennis_history import auto_statistics_order
+    now = datetime(2027, 1, 1, 1, tzinfo=timezone.utc)
+    assert priority_year(now) == 2027
+    assert priority_year(now, "2026") == 2026
+    for phase in ("day", "night"):
+        assert selected_priority_year(now, phase, explicit_backfill=False, followup=False) == 2027
+        assert selected_priority_year(now, phase, explicit_backfill=True, followup=False) is None
+        assert selected_priority_year(now, phase, explicit_backfill=False, followup=True) is None
+    assert selected_priority_year(now, "morning", explicit_backfill=False, followup=False) is None
+    for bad in ("2026.0", " 2026", "0", "9999", "２０２６"):
+        with pytest.raises(ValueError):
+            priority_year(now, bad)
+    old = _night_row(match_factory, "old", "atp", 2022, "old")
+    new = replace(_night_row(match_factory, "new", "wta", 2026, "new"),
+                  player1_id="9", player2_id="10")
+    assert list(auto_statistics_order([old, new], {"1"}, NOW)) == [old, new]
+    assert list(auto_statistics_order([old, new], {"1"}, NOW, preferred_year=2026)) == [new, old]
+    boundary = replace(new, scheduled_at=datetime(2027, 1, 1, 1,
+                        tzinfo=timezone(timedelta(hours=2))))
+    assert utc_year(boundary) == 2026
