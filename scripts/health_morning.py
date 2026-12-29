@@ -72,7 +72,10 @@ def sg_records(logs):
             elif msg.startswith('{"BLINQ_SG_HANDOFF"'):
                 row = json.loads(msg)
                 if row.get("warning") or row["BLINQ_SG_HANDOFF"].get("reason") in ("memory_gate", "low_memory", "memory_unavailable"):
-                    failures.append(str(row["BLINQ_SG_HANDOFF"]["reason"]))
+                    reason = row["BLINQ_SG_HANDOFF"].get("reason")
+                    failures.append(reason if reason in (
+                        "memory_gate", "low_memory", "memory_unavailable",
+                        "MissingCandidatePredictions") else "other")
                 late |= row["BLINQ_SG_HANDOFF"].get("reason") == "outside_window"
         if not late:  # afternoon runs never freeze by design
             selected += candidates
@@ -89,9 +92,14 @@ def sg_capture_findings(logs, stored, day):
         return {f"SG meranie {day}: chýbajú počty výberu"}
     errors = set()
     for market, name in SG_NAMES.items():
-        candidates = max((row.get(market) or 0) for row in selected)
+        if not all(_count(row.get(market, 0)) for row in selected):
+            raise ValueError("Invalid SG candidate count")
+        candidates = max(row.get(market, 0) for row in selected)
         if not candidates or stored.get(market):
             continue
+        if not all(_count(row.get(market, {}).get(key, 0))
+                   for row in freezes for key in ("offered", "unpriced", "started")):
+            raise ValueError("Invalid SG freeze count")
         offered = sum(row.get(market, {}).get("offered", 0) for row in freezes)
         # Matches that started before the freeze are lost to the clock, not to a fault.
         excused = sum(row.get(market, {}).get(k, 0) for row in freezes for k in ("unpriced", "started"))
@@ -367,27 +375,49 @@ def collect(now):
         errors.add("Chýba meranie predzápasových kurzov")
     else:
         print(f"Overené kurzy medzi nadchádzajúcimi tipmi: {coverage[0]}/{coverage[1]}")
+        # A complete outage is observable even with a small slate. With no
+        # upcoming fixtures there is no price denominator to evaluate.
+        if coverage[1] > 0 and coverage[0] == 0:
+            errors.add(f"Žiadne overené predzápasové kurzy (0/{coverage[1]})")
     return errors
+
+
+def alarm_inventory(kind, fields, *filters):
+    # A blank, truncated or malformed listing cannot prove absence. Listing
+    # labels without --search avoids gh's empty stdout for no search results.
+    rows = json.loads(gh(kind, "list", *filters, "--limit", 100, "--json", fields))
+    if not isinstance(rows, list) or len(rows) >= 100:
+        raise ValueError("Incomplete alarm inventory")
+    for row in rows:
+        name = "title" if kind == "issue" else "name"
+        if not isinstance(row, dict) or not isinstance(row.get(name), str) or not row[name].strip():
+            raise ValueError("Invalid alarm inventory")
+        if kind == "issue" and (not _count(row.get("number")) or not row["number"]):
+            raise ValueError("Invalid issue number")
+    return rows
+
 
 def main():
     try:
         errors = collect(datetime.now(timezone.utc))
     except Exception as exc:
         errors = {"Nedostupné podklady: " + type(exc).__name__}
+    findings = "\n".join("- " + error for error in sorted(errors))
+    # Preserve the safe aggregate independently of issue/label permissions.
+    if os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+            print("### " + TITLE, findings or "Bez zistení.", sep="\n\n", file=summary)
     if not errors:
         return
     body = Path(os.environ["RUNNER_TEMP"]) / "health-alarm.md"
-    body.write_text("\n".join("- " + error for error in sorted(errors)) +
+    body.write_text(findings +
                     f"\n\n[Beh](https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']})", encoding="utf-8")
-    opened = json.loads(gh("issue", "list", "--label", "alarm", "--state", "open", "--search", TITLE + " in:title", "--json", "number,title"))
+    opened = alarm_inventory("issue", "number,title", "--label", "alarm", "--state", "open")
     existing = next((i for i in opened if i["title"] == TITLE), None)
     if existing:
         gh("issue", "comment", existing["number"], "--body-file", body)
     else:
-        # gh label list --search can succeed with zero bytes for no matches.
-        # Keep command failures and non-empty invalid JSON visible.
-        raw = gh("label", "list", "--search", "alarm", "--json", "name")
-        labels = json.loads(raw) if raw.strip() else []
+        labels = alarm_inventory("label", "name")
         if not any(label["name"] == "alarm" for label in labels):
             gh("label", "create", "alarm", "--color", "B60205")
         gh("issue", "create", "--title", TITLE, "--label", "alarm", "--body-file", body)
