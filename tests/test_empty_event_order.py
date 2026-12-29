@@ -219,7 +219,8 @@ def test_current_year_probe_releases_only_positive_exact_day_and_keeps_cooldown(
     answers = dict.fromkeys((m.match_id for m in all_rows), False)
     answers.update(w0=True, w1=True, w2=True)
     asked = _ask(order, answers)
-    assert asked[:3] == ["a0", "w0", "i0"]
+    assert asked[:2] == ["a0", "w0"]
+    assert asked.index("old0") < asked.index("i0")
     assert asked[-2:] == ["w1", "w2"]
     assert not ({"a1", "a2", "i1", "i2", "cool"} & set(asked))
     assert order.cooldown_held == 1
@@ -249,3 +250,44 @@ def test_priority_season_rollover_and_config_validation(match_factory):
     boundary = replace(new, scheduled_at=datetime(2027, 1, 1, 1,
                         tzinfo=timezone(timedelta(hours=2))))
     assert utc_year(boundary) == 2026
+
+
+def test_current_year_itf_cannot_consume_probes_before_older_regular(match_factory):
+    from types import SimpleNamespace
+    from itf_enrichment_budget import ItfEnrichmentBudget, ItfEnrichmentCapReached
+    from tbt.tour_scope import match_is_itf_like
+
+    # No current-year regular candidates. The old implementation placed all
+    # current ITF probes before older regular work; a denial consumed all
+    # discovery slots without provider calls, and a zero cap stopped at once.
+    def rows():
+        regular = [_night_row(match_factory, f"r{i}", "atp", 2022, f"r{i}") for i in range(25)]
+        itf = [_match(match_factory, f"i{i}", when=datetime(2026, 8, 1, 12, tzinfo=timezone.utc),
+                      event=f"i{i}") for i in range(25)]
+        stored = [replace(m, match_id=f"{m.match_id}-s{j}", provider_payload=_answered(False))
+                  for m in regular + itf for j in range(2)]
+        return itf + regular, stored
+
+    for itf_denied, maximum in ((True, PROBE), (False, 0)):
+        candidates, stored = rows()
+        order = EmptyEventOrder(candidates, stored, NOW, stop_empty_day=True,
+                                diverse_night_probe=True, preferred_year=2026)
+        provider = SimpleNamespace(request_count=0, request_limit=PROBE)
+        budget = ItfEnrichmentBudget(maximum)
+        asked = []
+        # Real caller branches: the denial skips ITF; the per-run ITF cap
+        # terminates. Neither must be reached before regular discovery.
+        for match in order:
+            if itf_denied and match_is_itf_like(match):
+                continue
+            try:
+                with budget.for_candidate(provider, match):
+                    asked.append(match.match_id)
+                    provider.request_count += 1
+                    match.provider_payload = _answered(False)
+            except ItfEnrichmentCapReached:
+                break
+        assert asked == [f"r{i}" for i in range(5)]
+        assert provider.request_count == 5 and budget.requests == 0
+        assert order.probe_yielded == 5 and order.empty_prefix_stop
+        assert order.not_asked == len(candidates) - 5

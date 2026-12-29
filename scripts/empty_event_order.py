@@ -139,7 +139,7 @@ class EmptyEventOrder:
             tour, year = self._probe_cohort(match)
             key = (year != self.preferred_year, bool(match_is_itf_like(match)), -year, tour)
             cohorts[key].append(rows)
-        preferred, regular, itf = deque(), deque(), deque()
+        preferred_regular, regular, preferred_itf, itf = deque(), deque(), deque(), deque()
         for key in sorted(cohorts):
             # Prefer less-tested event days, then events/months, within each
             # cohort; stable ties retain the original ordinary priority.
@@ -147,11 +147,14 @@ class EmptyEventOrder:
             def evidence(rows):
                 return tuple(self.misses[group] for group, _ in _groups(rows[0]))
             cohort = deque(sorted(cohorts[key], key=evidence))
-            # For the selected season, cover both regular and ITF cohorts in
-            # the first rotation (regular first), before historical discovery.
-            # Every attempt still passes the separate ITF and shared budget gates.
-            (preferred if not key[0] else itf if key[1] else regular).append(cohort)
-        return [preferred, regular, itf]
+            # All regular cohorts must precede every ITF cohort. A denied or
+            # exhausted ITF allowance may skip or terminate the caller's loop,
+            # so never spend discovery slots on ITF while regular work remains.
+            # Within each scope, prefer the selected season and rotate tours.
+            target = ((preferred_itf if not key[0] else itf) if key[1]
+                      else (preferred_regular if not key[0] else regular))
+            target.append(cohort)
+        return [preferred_regular, regular, preferred_itf, itf]
 
     def __iter__(self):
         later = []
