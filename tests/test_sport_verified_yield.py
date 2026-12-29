@@ -15,13 +15,18 @@ def test_valid_receipt_survives_board_and_results():
     assert tt_board.validate(board([row(books=[BOOK])]),NOW)
 
 @pytest.mark.parametrize("quote", [
-    None, dict(QUOTE,price=1.5), dict(QUOTE,observed="2026-12-23T09:00:01Z"),
+    None, dict(QUOTE,price=1.5), dict(QUOTE,observed=row()["start"]),
     dict(QUOTE,observed="2026-12-23T08:49:59Z"),dict(QUOTE,observed="2026-12-23T08:59:00"),
     dict(QUOTE,book="Tipsport"),dict(QUOTE,source="https://example.invalid"),dict(QUOTE,price=float("nan")),
 ])
 def test_bad_receipt_fails_closed(quote):
     with pytest.raises(ValueError):
         tt_board.validate(board([row(books=[BOOK],yield_quote=quote)]),NOW)
+
+def test_first_price_after_issue_counts_until_kickoff():
+    r=row(books=[BOOK],yield_quote=dict(QUOTE,observed="2026-12-23T09:00:01Z"),score=[1,3])
+    assert r["observed"]<"2026-12-23T09:00:01"<r["start"]
+    assert tt_board.validate(board([r]),NOW)
 
 def test_separate_admin_switch_validation():
     for enable in (True,False):
