@@ -36,7 +36,7 @@ from tbt.services.tennisapi_extras_enrichment import needs_extras, enrich_event_
 
 from release_store import ReleaseStore
 from date_window import history_window
-from empty_event_order import EmptyEventOrder
+from empty_event_order import EmptyEventOrder, selected_priority_year, utc_year
 import api_pro_yield
 from hourly_extras_queue import HourlyExtrasQueue, extras_yield_guard_enabled
 from history_backfill import PROBE_DAYS, REQUEST_RESERVE, LegacyTwinFilter, next_task, rescan_days, split_years
@@ -653,6 +653,12 @@ def _only_itf_denied(exc, match, now):
             and provider_history_phase(measured) == provider_history_phase(now) == "day")
 
 
+def _continue_regular_after_itf_cap(auto, empty_events, match):
+    """Only normal auto discovery may skip an exhausted *separate* ITF run cap."""
+    return bool(auto and empty_events is not None and empty_events.preferred_year is not None
+                and match_is_itf_like(match))
+
+
 def _record_budget_stop(report, exc):
     report["budget_stopped"] = 1
     if isinstance(exc, SharedBudgetExhausted):
@@ -663,7 +669,8 @@ def _record_budget_stop(report, exc):
     return str(exc)
 
 
-def auto_statistics_order(candidates, prediction_players, now, request_count=None, *, day_hit=None, policy=None):
+def auto_statistics_order(candidates, prediction_players, now, request_count=None, *, day_hit=None, policy=None,
+                          preferred_year=None):
     from collections import deque
     def within_day(match):
         # Break ties by newest UTC day. Reusable identity avoids a detail lookup.
@@ -677,7 +684,8 @@ def auto_statistics_order(candidates, prediction_players, now, request_count=Non
     for match in regular:
         players = {str(match.player1_id), str(match.player2_id)}
         tier = 0 if match.scheduled_at >= recent else 1 if players & prediction_players else 2
-        group = groups.setdefault((tier, -match.scheduled_at.year), {})
+        group = groups.setdefault((preferred_year is not None and utc_year(match) != preferred_year,
+                                   tier, -match.scheduled_at.year), {})
         group.setdefault(str(match.tour).lower(), []).append(match)
     for key in sorted(groups):
         tours = {tour: deque(sorted(rows, key=within_day))
@@ -1237,20 +1245,28 @@ def main():
             if os.getenv("BLINQ_CDB_FILL_AUTO") == "1":
                 from enrich_ace_history import _feed_player_ids
                 players = _feed_player_ids(read_json(Path(os.environ["CDB_FILL_FEED"]), {}))
+                selected_year = selected_priority_year(
+                    clock, provider_history_phase(clock),
+                    explicit_backfill=os.getenv("BLINQ_HISTORY_BACKFILL_NOW") == "true",
+                    followup=bool(os.getenv("NIGHT_FOLLOWUP_CLAIM")),
+                    configured=os.getenv("BLINQ_CDB_PRIORITY_YEAR"))
                 paid_statistics = EmptyEventOrder(
                     statistics_candidates, matches, clock,
                     stop_empty_day=(os.getenv("BLINQ_HISTORY_BACKFILL_NOW") != "true"
                                     and not os.getenv("NIGHT_FOLLOWUP_CLAIM")),
-                    diverse_night_probe=(provider_history_phase(clock) == "night"
-                                         and os.getenv("BLINQ_HISTORY_BACKFILL_NOW") != "true"
-                                         and not os.getenv("NIGHT_FOLLOWUP_CLAIM")))
+                    # The bounded discovery rotation must also protect daytime
+                    # from a prefix consisting entirely of an older cohort.
+                    diverse_night_probe=selected_year is not None, preferred_year=selected_year)
+                if selected_year is not None:
+                    report["statistics_priority_match_year"] = selected_year
                 if paid_statistics.stop_empty_day and os.getenv("CDB_YIELD_INPUT"):
                     paid_statistics.policy = api_pro_yield.load(provider_history_phase(clock), players)
                 paid_statistics.candidates = auto_statistics_order(
                     statistics_candidates, players, clock, lambda: provider.request_count,
                     day_hit=paid_statistics.has_day_hit if paid_statistics.stop_empty_day else None,
-                    policy=paid_statistics.policy)
+                    policy=paid_statistics.policy, preferred_year=selected_year)
             itf_denied = False
+            itf_run_cap_deferred = False
             empty_events = paid_statistics if auto else None
             # Crons backfill first at night only. By day a block follows an exhausted
             # queue, never close to a tennis refresh, or the owner starts one by hand.
@@ -1279,8 +1295,9 @@ def main():
                     # A calendar day costs six calls and may prove statistics already paid for.
                     statistics_queue_termination = "backfill_transfer"
                     break
-                if itf_denied and match_is_itf_like(match):
-                    report["itf_after_denial_skipped"] += 1
+                if (itf_denied or itf_run_cap_deferred) and match_is_itf_like(match):
+                    report["itf_after_run_cap_skipped" if itf_run_cap_deferred
+                           else "itf_after_denial_skipped"] += 1
                     continue
                 if daytime_itf_probe is not None and daytime_itf_probe.defer(match):
                     # No attempt, no write, no new cooldown marker: this row
@@ -1308,6 +1325,14 @@ def main():
                     # observed paid totals and the adaptive audit reconciled.
                     if statistics_adaptive_queue is not None:
                         statistics_adaptive_queue.record(match, provider.request_count - requests_before, {})
+                    # The ordinary scan can encounter ITF after deferring all
+                    # regular candidates but BEFORE the deferred regular probes.
+                    # Never spend beyond the ITF cap; skip only that scope.
+                    # Global/purpose/deadline errors still propagate below.
+                    if _continue_regular_after_itf_cap(auto, empty_events, match):
+                        itf_run_cap_deferred = True
+                        report["itf_run_cap_regular_continuation"] = 1
+                        continue
                     break
                 except RequestBudgetExceeded as exc:
                     if statistics_adaptive_queue is not None:
@@ -1396,6 +1421,7 @@ def main():
             else:
                 queue_done = True
                 statistics_queue_termination = (
+                    "itf_run_cap" if itf_run_cap_deferred else
                     "itf_denied" if itf_denied else
                     "prior_empty_probe_limit" if auto and empty_events.not_asked else
                     "ordinary_exhausted")
@@ -1403,6 +1429,7 @@ def main():
             statistics_queue_checkpointed = True
             if auto:
                 report["eligible_queue_empty"] = int(queue_done and not itf_denied
+                                                      and not itf_run_cap_deferred
                                                       and not empty_events.not_asked)
                 now = datetime.now(timezone.utc)
                 backfill_due = (backfill_due and not itf_denied
@@ -1422,7 +1449,7 @@ def main():
                     new_limit = day_calendar_limit(
                         now, cutoff=os.getenv("BLINQ_API_AUTOFILL_STOP_AT_UTC", ""),
                         morning_confirmed=os.getenv("BLINQ_CDB_FILL_MORNING_CONFIRMED") == "true",
-                        queue_exhausted=queue_done, itf_denied=itf_denied,
+                        queue_exhausted=queue_done and not itf_run_cap_deferred, itf_denied=itf_denied,
                         unsafe_attempt=unsafe_statistics_attempt,
                         useful_gain=bool(statistics_value["new_statistic_values"] or
                                          expected_statistics or expected_per_set),

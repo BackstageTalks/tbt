@@ -2,7 +2,7 @@ from collections import Counter
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
-from empty_event_order import EMPTY, PROBE, EmptyEventOrder
+from empty_event_order import EMPTY, PROBE, EmptyEventOrder, priority_year, selected_priority_year, utc_year
 
 NOW = datetime(2026, 12, 22, 12, tzinfo=timezone.utc)
 
@@ -176,3 +176,189 @@ def test_an_empty_answer_right_after_the_match_does_not_close_its_day(match_fact
     assert _ask(EmptyEventOrder(fresh, stored(timedelta(hours=3)), NOW), answers) == ["x", "y"]
     fresh = [_match(match_factory, "x"), _match(match_factory, "y", event="8")]
     assert _ask(EmptyEventOrder(fresh, stored(timedelta(days=8)), NOW), answers) == ["y", "x"]
+
+
+def test_daytime_current_year_discovery_cannot_be_blocked_by_old_empty_prefix(match_factory):
+    # The observed daytime 5-empty prefix could stop before either 2026 tour.
+    old = [_night_row(match_factory, f"old{i}", "atp", 2022, f"old{i}") for i in range(25)]
+    newer = [_night_row(match_factory, f"{tour}-{i}", tour, 2026, f"{tour}-{i}")
+             for tour in ("atp", "wta") for i in range(8)]
+    stored = [replace(m, match_id=f"{m.match_id}-s{j}", provider_payload=_answered(False))
+              for m in old + newer for j in range(2)]
+    baseline = EmptyEventOrder(old + newer, stored, NOW, stop_empty_day=True)
+    answers = dict.fromkeys((m.match_id for m in old + newer), False)
+    assert _ask(baseline, answers) == [m.match_id for m in old[:5]]
+    rows = [replace(m, provider_payload={}) for m in old + newer]
+    order = EmptyEventOrder(rows, stored, NOW, stop_empty_day=True,
+                            diverse_night_probe=True, preferred_year=2026)
+    asked = _ask(order, answers)
+    assert asked == ["atp-0", "wta-0", "atp-1", "wta-1", "atp-2"]
+    assert order.empty_prefix_stop and order.probe_yielded == 5
+    assert order.not_asked == len(rows) - 5
+    assert order.discovery_yielded_by_cohort == {"atp:2026": 3, "wta:2026": 2}
+
+
+def test_current_year_probe_releases_only_positive_exact_day_and_keeps_cooldown(match_factory):
+    old = [_night_row(match_factory, f"old{i}", "atp", 2022, f"old{i}") for i in range(10)]
+    atp = [_night_row(match_factory, f"a{i}", "atp", 2026, "a") for i in range(3)]
+    wta = [_night_row(match_factory, f"w{i}", "wta", 2026, "w") for i in range(3)]
+    itf = [_match(match_factory, f"i{i}", when=datetime(2026, 8, 1, 12, tzinfo=timezone.utc),
+                  event="i") for i in range(3)]
+    cooling = [_night_row(match_factory, "cool", "atp", 2026, "cool")]
+    all_rows = old + atp + wta + itf + cooling
+    stored = [replace(m, match_id=f"{m.match_id}-s{j}", provider_payload=_answered(False))
+              for m in old + atp[:1] + wta[:1] + itf[:1] for j in range(2)]
+    # Three recently confirmed empty answers for a mature exact event/day.
+    for j in range(3):
+        m = replace(cooling[0], match_id=f"cool-s{j}", provider_payload=_answered(False))
+        m.provider_payload["_tbt_statistics"]["fetched_at"] = (NOW - timedelta(days=1)).isoformat()
+        stored.append(m)
+    order = EmptyEventOrder(all_rows, stored, NOW, stop_empty_day=True,
+                            diverse_night_probe=True, preferred_year=2026)
+    order.policy = object()  # existing verified-yield cooldown is enabled
+    answers = dict.fromkeys((m.match_id for m in all_rows), False)
+    answers.update(w0=True, w1=True, w2=True)
+    asked = _ask(order, answers)
+    assert asked[:2] == ["a0", "w0"]
+    assert asked.index("old0") < asked.index("i0")
+    assert asked[-2:] == ["w1", "w2"]
+    assert not ({"a1", "a2", "i1", "i2", "cool"} & set(asked))
+    assert order.cooldown_held == 1
+    assert order.recovered_yielded == 2 and order.probe_yielded <= PROBE
+    assert order.not_asked == len(all_rows) - len(asked)
+
+
+def test_priority_season_rollover_and_config_validation(match_factory):
+    import pytest
+    from scripts.download_tennis_history import auto_statistics_order
+    now = datetime(2027, 1, 1, 1, tzinfo=timezone.utc)
+    assert priority_year(now) == 2027
+    assert priority_year(now, "2026") == 2026
+    for phase in ("day", "night"):
+        assert selected_priority_year(now, phase, explicit_backfill=False, followup=False) == 2027
+        assert selected_priority_year(now, phase, explicit_backfill=True, followup=False) is None
+        assert selected_priority_year(now, phase, explicit_backfill=False, followup=True) is None
+    assert selected_priority_year(now, "morning", explicit_backfill=False, followup=False) is None
+    for bad in ("2026.0", " 2026", "0", "9999", "２０２６"):
+        with pytest.raises(ValueError):
+            priority_year(now, bad)
+    old = _night_row(match_factory, "old", "atp", 2022, "old")
+    new = replace(_night_row(match_factory, "new", "wta", 2026, "new"),
+                  player1_id="9", player2_id="10")
+    assert list(auto_statistics_order([old, new], {"1"}, NOW)) == [old, new]
+    assert list(auto_statistics_order([old, new], {"1"}, NOW, preferred_year=2026)) == [new, old]
+    boundary = replace(new, scheduled_at=datetime(2027, 1, 1, 1,
+                        tzinfo=timezone(timedelta(hours=2))))
+    assert utc_year(boundary) == 2026
+
+
+def test_current_year_itf_cannot_consume_probes_before_older_regular(match_factory):
+    from types import SimpleNamespace
+    from itf_enrichment_budget import ItfEnrichmentBudget, ItfEnrichmentCapReached
+    from tbt.tour_scope import match_is_itf_like
+
+    # No current-year regular candidates. The old implementation placed all
+    # current ITF probes before older regular work; a denial consumed all
+    # discovery slots without provider calls, and a zero cap stopped at once.
+    def rows():
+        regular = [_night_row(match_factory, f"r{i}", "atp", 2022, f"r{i}") for i in range(25)]
+        itf = [_match(match_factory, f"i{i}", when=datetime(2026, 8, 1, 12, tzinfo=timezone.utc),
+                      event=f"i{i}") for i in range(25)]
+        stored = [replace(m, match_id=f"{m.match_id}-s{j}", provider_payload=_answered(False))
+                  for m in regular + itf for j in range(2)]
+        return itf + regular, stored
+
+    for itf_denied, maximum in ((True, PROBE), (False, 0)):
+        candidates, stored = rows()
+        order = EmptyEventOrder(candidates, stored, NOW, stop_empty_day=True,
+                                diverse_night_probe=True, preferred_year=2026)
+        provider = SimpleNamespace(request_count=0, request_limit=PROBE)
+        budget = ItfEnrichmentBudget(maximum)
+        asked = []
+        # Real caller branches: the denial skips ITF; the per-run ITF cap
+        # terminates. Neither must be reached before regular discovery.
+        for match in order:
+            if itf_denied and match_is_itf_like(match):
+                continue
+            try:
+                with budget.for_candidate(provider, match):
+                    asked.append(match.match_id)
+                    provider.request_count += 1
+                    match.provider_payload = _answered(False)
+            except ItfEnrichmentCapReached:
+                break
+        assert asked == [f"r{i}" for i in range(5)]
+        assert provider.request_count == 5 and budget.requests == 0
+        assert order.probe_yielded == 5 and order.empty_prefix_stop
+        assert order.not_asked == len(candidates) - 5
+
+
+def test_ordinary_itf_cap_does_not_preempt_positive_regular_deferred_probes(match_factory):
+    from types import SimpleNamespace
+    from scripts.download_tennis_history import _continue_regular_after_itf_cap
+    from itf_enrichment_budget import ItfEnrichmentBudget, ItfEnrichmentCapReached
+    from tbt.providers.budget import RequestBudgetExceeded
+    from tbt.tour_scope import match_is_itf_like
+
+    # Regular rows have already been deferred by a mature empty day; current ITF
+    # rows are ordinary, so they are yielded BEFORE the regular deferred phase.
+    def run(maximum, total, deadline_after=None):
+        regular = [_night_row(match_factory, f"r{i}", "atp", 2022, f"r{i}") for i in range(25)]
+        itf = [_match(match_factory, f"i{i}", when=datetime(2026, 8, 1, 12, tzinfo=timezone.utc),
+                      event=f"i{i}") for i in range(25)]
+        stored = [replace(m, match_id=f"{m.match_id}-s{j}", provider_payload=_answered(False))
+                  for m in regular for j in range(2)]
+        order = EmptyEventOrder(regular + itf, stored, NOW, stop_empty_day=True,
+                                diverse_night_probe=True, preferred_year=2026)
+        provider = SimpleNamespace(request_count=0, request_limit=total)
+        budget = ItfEnrichmentBudget(maximum)
+        asked = []
+        denied = False
+        stopped = None
+        try:
+            for match in order:
+                if denied and match_is_itf_like(match):
+                    continue
+                try:
+                    with budget.for_candidate(provider, match):
+                        if deadline_after is not None and provider.request_count >= deadline_after:
+                            raise RequestBudgetExceeded("Provider deadline reached")
+                        if provider.request_count >= provider.request_limit:
+                            raise RequestBudgetExceeded("Per-run request limit exhausted")
+                        provider.request_count += 1
+                        asked.append(match.match_id)
+                        match.provider_payload = _answered(match.match_id == "r0")
+                except ItfEnrichmentCapReached:
+                    if _continue_regular_after_itf_cap(True, order, match):
+                        denied = True
+                        continue
+                    break
+        except RequestBudgetExceeded as exc:
+            stopped = str(exc)
+        assert provider.request_limit == total
+        return asked, budget.requests, order, stopped, denied
+
+    for maximum in (0, 1):
+        asked, paid_itf, order, stopped, denied = run(maximum, 50)
+        assert denied and not stopped and paid_itf == maximum
+        assert asked == [f"i{i}" for i in range(maximum)] + [f"r{i}" for i in range(PROBE)]
+        assert order.probe_yielded == PROBE  # positive regular probe keeps discovery open
+
+        # The global cap still stops the caller even after the local ITF cap
+        # was deferred, and the original provider limit is restored.
+        asked, paid_itf, _order, stopped, denied = run(maximum, 3)
+        assert stopped == "Per-run request limit exhausted" and denied and paid_itf == maximum
+        assert asked == [f"i{i}" for i in range(maximum)] + [f"r{i}" for i in range(3 - maximum)]
+
+        asked, paid_itf, _order, stopped, denied = run(maximum, 50, deadline_after=maximum + 1)
+        assert stopped == "Provider deadline reached" and denied and paid_itf == maximum
+        assert asked == [f"i{i}" for i in range(maximum)] + ["r0"]
+
+    example = _match(match_factory, "itf")
+    ordinary = EmptyEventOrder([], [], NOW, preferred_year=2026)
+    legacy = EmptyEventOrder([], [], NOW)
+    assert not _continue_regular_after_itf_cap(False, ordinary, example)
+    assert not _continue_regular_after_itf_cap(True, legacy, example)
+    assert not _continue_regular_after_itf_cap(True, None, example)
+    assert not _continue_regular_after_itf_cap(True, ordinary, _night_row(
+        match_factory, "regular", "atp", 2026, "regular"))
