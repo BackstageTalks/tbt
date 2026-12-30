@@ -89,3 +89,7 @@ def test_harvest_keys_only_where_the_shared_ledger_counts_them():
              if "secrets.ASHATP" in p.read_text(encoding="utf8") or "secrets.ASHWTA" in p.read_text(encoding="utf8")}
     assert set(users) == {"tennis-nightly", "tennis-manual", "apish-manual-collect"}
     assert all("group: blinq-tennis-nightly" in text for text in users.values())
+    # No fallback: a missing harvest key stops the run instead of using a key of the research jobs.
+    for name, text in users.items():
+        assert "secrets.ASH " not in text and "secrets.ASH_B " not in text, name
+        assert "secrets.ASHATP" in text and "secrets.ASHWTA" in text
