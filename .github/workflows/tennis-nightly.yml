@@ -7,8 +7,8 @@ on:
         description: Unused since TennisRaptor was retired; kept so an external cron that sends it is not rejected
         default: main,B,BT,D,K,L,M
       ash_accounts:
-        description: API.SH accounts to use (any of main,B,BT,D,K,L,M)
-        default: main,B,BT,D,K,L,M
+        description: Unused, only the main account (secret ASH) collects; kept so an external cron that sends it is not rejected
+        default: main
       check_only:
         description: Verify keys, storage and CDB at any hour; no provider calls
         type: boolean
@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 80
     env:
       PYTHONPATH: api:scripts:.
-      ASH_ACCOUNTS: ${{ inputs.ash_accounts || 'main,B,BT,D,K,L,M' }}
+      ASH_ACCOUNTS: main
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,12 +50,6 @@ jobs:
           TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           BLINQ_QUOTA_SAMPLE: '1'
           ASH: ${{ secrets.ASH }}
-          ASH_B: ${{ secrets.ASH_B }}
-          ASH_BT: ${{ secrets.ASH_BT }}
-          ASH_D: ${{ secrets.ASH_D }}
-          ASH_K: ${{ secrets.ASH_K }}
-          ASH_L: ${{ secrets.ASH_L }}
-          ASH_M: ${{ secrets.ASH_M }}
         run: |
           set -euo pipefail
           args=(--history .cache/tennis/cdb --ash-accounts "$ASH_ACCOUNTS")
