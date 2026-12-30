@@ -44,9 +44,9 @@ body#blinqPremium .admin-shadow-section .admin-shadow-scroll table{min-width:640
 html body#blinqPremium #telegramGroupsPanel#telegramGroupsPanel.tg-compact{padding:16px 0 6px!important}
 html body#blinqPremium #telegramGroupsPanel#telegramGroupsPanel.tg-compact .tg-panel-head{padding:0 18px 10px!important;margin:0!important}
 html body#blinqPremium #telegramGroupsPanel#telegramGroupsPanel.tg-compact .tg-panel-head>div{display:flex!important;flex-wrap:wrap!important;align-items:baseline!important;gap:4px 14px!important}
-html body#blinqPremium #telegramGroupsPanel#telegramGroupsPanel.tg-compact .tg-panel-head small{display:none!important}
-html body#blinqPremium #telegramGroupsPanel#telegramGroupsPanel.tg-compact .tg-panel-head h2{font-size:17px!important;margin:0!important;line-height:1.3!important}
-html body#blinqPremium #telegramGroupsPanel#telegramGroupsPanel.tg-compact .tg-panel-head p{margin:0!important;font-size:12.5px!important;opacity:.75!important}
+html body#blinqPremium #telegramGroupsPanel#telegramGroupsPanel.tg-compact .tg-panel-head small{display:block!important;flex:0 0 100%!important;margin:0!important;font-size:var(--tg-eyebrow-size,12px)!important;line-height:1.3!important;overflow-wrap:anywhere!important}
+html body#blinqPremium #telegramGroupsPanel#telegramGroupsPanel.tg-compact .tg-panel-head h2{font-size:var(--tg-title-size,17px)!important;overflow-wrap:anywhere!important;margin:0!important;line-height:1.3!important}
+html body#blinqPremium #telegramGroupsPanel#telegramGroupsPanel.tg-compact .tg-panel-head p{margin:0!important;font-size:var(--tg-description-size,12.5px)!important;line-height:1.35!important;overflow-wrap:anywhere!important;opacity:.75!important}
 html body#blinqPremium #telegramGroupsPanel#telegramGroupsPanel.tg-compact .tg-group-grid{display:flex!important;flex-direction:column!important;gap:0!important;padding:0!important;grid-template-columns:none!important}
 html body#blinqPremium #telegramGroupsPanel#telegramGroupsPanel.tg-compact .tg-group-card{display:grid!important;grid-template-columns:38px minmax(0,1fr) auto!important;align-items:center!important;gap:12px!important;padding:11px 18px!important;margin:0!important;min-height:0!important;border:0!important;border-top:1px solid rgba(120,220,180,.09)!important;border-radius:0!important;background:transparent!important;box-shadow:none!important}
 html body#blinqPremium #telegramGroupsPanel#telegramGroupsPanel.tg-compact .tg-group-icon{width:38px!important;height:38px!important;border-radius:11px!important;display:grid!important;place-items:center!important;margin:0!important;background:linear-gradient(145deg,rgba(62,230,168,.28),rgba(20,120,90,.18))!important;border:1px solid rgba(62,230,168,.35)!important;box-shadow:0 4px 14px rgba(62,230,168,.14),inset 0 1px 0 rgba(255,255,255,.12)!important}
@@ -160,3 +160,15 @@ html body#blinqPremium #telegramGroupsPanel#telegramGroupsPanel .tg-group-card .
 #offer-tiers figure svg{display:block;width:100%;max-height:180px;color:#5ee6a8}
 #offer-tiers figcaption{font-size:13px}
 #offer-tiers [role=alert]{border-left:3px solid currentColor;padding-left:12px}
+
+/* 2026-12-31 Telegram panel: text sizes set in Admin, at most 24px on phones; the checkbox stays beside its label. */
+@media(max-width:600px){
+html body#blinqPremium #telegramGroupsPanel#telegramGroupsPanel.tg-compact .tg-panel-head small{font-size:min(var(--tg-eyebrow-size,12px),24px)!important}
+html body#blinqPremium #telegramGroupsPanel#telegramGroupsPanel.tg-compact .tg-panel-head h2{font-size:min(var(--tg-title-size,17px),24px)!important}
+html body#blinqPremium #telegramGroupsPanel#telegramGroupsPanel.tg-compact .tg-panel-head p{font-size:min(var(--tg-description-size,12.5px),24px)!important}
+}
+body#blinqPremium .admin-tg-sized{display:grid!important;grid-template-columns:minmax(0,1fr) 160px!important;gap:8px!important;align-items:end!important;min-width:0!important}
+body#blinqPremium .admin-tg-sized select{width:100%!important;min-width:0!important}
+body#blinqPremium .admin-tg-grid label.admin-tg-check{display:flex!important;align-items:center!important;justify-content:flex-start!important}
+body#blinqPremium .admin-tg-grid label.admin-tg-check input{width:18px!important;height:18px!important;min-height:0!important;flex:none!important;margin:0!important}
+@media(max-width:480px){body#blinqPremium .admin-tg-sized{grid-template-columns:minmax(0,1fr)!important}}
