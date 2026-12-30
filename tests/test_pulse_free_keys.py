@@ -49,7 +49,8 @@ class FreeKeysTests(TestCase):
         self.assertEqual(free.settings(ENV), ((TIP, FORT), 4))
         self.assertEqual(free.settings({**ENV, "PULSE_TENNIS_BOOK": FORT}), ((FORT,), 1))
         self.assertEqual(free.settings({**ENV, "PULSE_TENNIS_BOOKS": "nike-sk,fortuna-sk"}), (("nike-sk", FORT), 4))
-        for bad in ("tipsport,tipsport", "not-a-book", "tipsport,fortuna-sk,nike-sk"):
+        self.assertEqual(free.settings({**ENV, "PULSE_TENNIS_BOOKS": "tipsport,fortuna-sk,nike-sk"}), ((TIP, FORT, "nike-sk"), 4))
+        for bad in ("tipsport,tipsport", "not-a-book"):
             with self.assertRaises(ValueError):
                 free.settings({**ENV, "PULSE_TENNIS_BOOKS": bad})
         with self.assertRaises(ValueError):
@@ -106,19 +107,18 @@ class FreeKeysTests(TestCase):
         self.assertEqual(result["books"][TIP]["status"], "HTTP_401")
         self.assertEqual(result["books"][FORT]["status"], "ok")
 
-    def test_missing_uses_shared_fallback_once_not_per_book(self):
+    def test_missing_never_uses_shared_key(self):
         state = Store({"free_usage": {free.KEY: {"2026-12": 498}}, "usage": {free.KEY: {"2026-12": 1}}})
-        get = mock.Mock(return_value={"events": [], "hasNextPage": True})
+        get = mock.Mock(return_value={"events": []})
         result = self.run_collect(state, get, {free.KEY: "synthetic-fallback"})
-        get.assert_called_once_with(TIP, 1, "synthetic-fallback")
-        self.assertEqual(result["accounts"]["pulseFallback"]["used_this_month"], 500)
-        self.assertEqual(result["books"][FORT]["status"], "month_cap")
-        self.assertEqual(free.quota_samples(result, NOW)["pulseFallback"]["left"], 0)
-        get.reset_mock()
-        result = self.run_collect(state, get, {})
         get.assert_not_called()
         self.assertEqual(result["accounts"], {})
         self.assertEqual(result["books"][TIP]["status"], "missing_key")
+        self.assertEqual(state.saved, [])
+        result = self.run_collect(state, get, {T: "synthetic-t", free.KEY: "synthetic-fallback"})
+        get.assert_called_once_with(TIP, 1, "synthetic-t")
+        self.assertEqual(result["books"][FORT]["status"], "missing_key")
+        self.assertEqual(state.data["free_usage"][free.KEY]["2026-12"], 498)
 
     def test_duplicate_slot_keys_quarantined(self):
         get = mock.Mock(return_value={"events": []})
@@ -179,11 +179,15 @@ class FreeKeysTests(TestCase):
             self.assertEqual(get.call_count, 3)
             self.assertEqual({call.args[2] for call in get.call_args_list}, {"paid"})
 
-    def test_shared_fallback_refusal_does_not_repeat_same_key(self):
-        get = mock.Mock(side_effect=HTTPError("", 403, "", {}, None))
-        result = self.run_collect(Store(), get, {free.KEY: "synthetic-fallback"})
-        get.assert_called_once_with(TIP, 1, "synthetic-fallback")
-        self.assertEqual(result["books"][FORT]["status"], "key_refused")
+    def test_legacy_alias_and_rate_limit_stop(self):
+        get = mock.Mock(return_value={"events": []})
+        result = self.run_collect(Store(), get, {T: "same", F: "other", free.KEY: "same"})
+        get.assert_called_once_with(FORT, 1, "other")
+        self.assertEqual(result["books"][TIP]["status"], "duplicate_key")
+        get = mock.Mock(side_effect=HTTPError("", 429, "", {}, None))
+        result = self.run_collect(Store(), get, {**ENV, "PULSE_TENNIS_BOOK": TIP})
+        get.assert_called_once_with(TIP, 1, "synthetic-t")
+        self.assertEqual(result["books"][TIP]["status"], "HTTP_429")
 
     def test_duplicate_native_identity_conflict_is_quarantined(self):
         state = Store()

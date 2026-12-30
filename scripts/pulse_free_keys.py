@@ -26,7 +26,7 @@ def enabled(env=None):
 def settings(env):
     raw = env.get("PULSE_TENNIS_BOOKS", "").strip() or "tipsport,fortuna-sk"
     books = tuple(v.strip() for v in raw.split(","))
-    if not books or len(books) > 2 or len(set(books)) != len(books) or not set(books) <= SLOTS.keys():
+    if not books or len(books) > len(SLOTS) or len(set(books)) != len(books) or not set(books) <= SLOTS.keys():
         raise ValueError("Invalid configured tennis bookmaker list")
     book = env.get("PULSE_TENNIS_BOOK", "").strip() or "all"
     if book != "all" and book not in books:
@@ -82,7 +82,7 @@ def collect(state, now, get, pause=time.sleep, clock=None, env=None):
     calls, successful, last = {}, {}, {}
     refused_slots = set()
     for book in books:
-        slot = SLOTS[book] if values[SLOTS[book]] else KEY
+        slot = SLOTS[book]
         slot_for[book] = slot
         calls.setdefault(slot, 0)
         successful.setdefault(slot, 0)
@@ -131,10 +131,10 @@ def collect(state, now, get, pause=time.sleep, clock=None, env=None):
             except (URLError, OSError, ValueError, KeyError, TypeError) as error:
                 report[book]["status"] = f"HTTP_{error.code}" if isinstance(error, HTTPError) else type(error).__name__
                 if isinstance(error, HTTPError):
-                    if error.code in (401, 402, 403):
+                    if error.code in (401, 402, 403, 429):
                         refused_slots.add(slot)
                     error.close()
-                if not sk.repeatable(error):
+                if slot in refused_slots or not sk.repeatable(error):
                     return None
         return None
 
