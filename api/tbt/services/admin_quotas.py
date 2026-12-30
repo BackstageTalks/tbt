@@ -386,8 +386,8 @@ def report(now):
             if reset and now >= reset:
                 left = used = None
         elif pool == "pulse":
-            policy = ("Jeden platený kľúč pre všetky stávkové, spoločný so stolným tenisom · 30 000 volaní mesačne · "
-                      "jedno za minútu na stávkovú · tu je len čerpanie tenisu, počíta ho BlinQ")
+            policy = ("Jeden kľúč pre všetky stávkové, len pre tenis · 500 volaní za mesiac UTC · "
+                      "jedno za minútu na stávkovú · čerpanie počíta BlinQ")
         elif pool in PULSE_FREE_POOLS:
             policy = "Počítadlo BlinQ · rezervované volania · 500 za mesiac UTC · bez prelievania medzi kľúčmi"
             if reset and now >= reset:

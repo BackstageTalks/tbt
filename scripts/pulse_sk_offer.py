@@ -21,7 +21,8 @@ BOOKS = {"nike-sk": "Niké", "tipsport": "Tipsport", "fortuna-sk": "Fortuna SK",
 READ = ("nike-sk", "tipsport", "fortuna-sk")  # the bookmakers read; BOOKS names old prices too
 KEY = "PULSE_PRO"
 MARKS = {"nike-sk": "n", "tipsport": "t", "fortuna-sk": "f"}  # public dots, never the names
-MONTH_PLAN, PAGES = 500, 4  # calls per UTC month, the only stop; pages per bookmaker in one full scan
+MONTH_PLAN, PAGES = 500, 5  # calls per UTC month, the only stop; pages per bookmaker in one full scan
+MORNING = 12  # calls kept for every remaining morning; full reads took 5 to 11 in December 2026
 GAP = 61  # seconds between two calls to one bookmaker (STARTER: 1 request a minute per bookmaker)
 SOURCE, PROVIDER_ID = "pulse_sk", 5
 MAX_AGE = timedelta(hours=8)  # owner 2026-12-20: a late morning offer still gets the 04:45 collection
@@ -292,7 +293,7 @@ def collect(state, now, get=None, pause=None, key=None, clock=None, pages_cap=No
     if cap and depth < PAGES:
         # The daytime read may only take what the remaining mornings of the month do not need.
         mornings = ((utc.replace(day=28) + timedelta(days=4)).replace(day=1) - utc.replace(day=1)).days - utc.day
-        cap = min(cap, MONTH_PLAN - before - mornings * PAGES * len(READ))
+        cap = min(cap, MONTH_PLAN - before - mornings * MORNING)
         if cap < len(READ):
             return {"status": "morning_reserved", "used_this_month": before, "calls": 0}
     if not cap:

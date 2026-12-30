@@ -102,13 +102,13 @@ def test_collector_books_calls_before_reading():
     pages = {"nike-sk": [event(market())], "tipsport": HTTPError("", 400, "", {}, None)}
 
     def get(book, page, key):
-        assert store.saves[0]["usage"] == {"PULSE_PRO": {"2026-11": 24}}
+        assert store.saves[0]["usage"] == {"PULSE_PRO": {"2026-11": 30}}
         if isinstance(pages.get(book), Exception):
             raise pages[book]
         return {"events": pages.get(book, []), "hasNextPage": book == "fortuna-sk"}
 
     result = sk.collect(store, NOW, get, pause=lambda _: None, key="paid")
-    assert result["calls"] == result["used_this_month"] == 6 and store.data["usage"] == {"PULSE_PRO": {"2026-11": 6}}
+    assert result["calls"] == result["used_this_month"] == 7 and store.data["usage"] == {"PULSE_PRO": {"2026-11": 7}}
     assert result["books"]["tipsport"]["status"] == "HTTP_400" and result["books"]["nike-sk"]["lines"] == 1
     assert result["matches_by_section"] == {"esa": 1, "dvojchyby": 0, "sety": 0, "gemy": 0, "vitaz": 0, "stvorhra": 0}
     assert list(store.pages) == ["pages/2026-11-30-042000-pulse-sk"]
@@ -182,6 +182,7 @@ def test_admin_shows_the_monthly_count_until_the_next_month(table):
 
     later = card(now + timedelta(hours=10))
     assert (later["plan"], later["used"], later["left"], later["state"]) == (500, 18, 482, "Posledné meranie")
+    assert "500 volaní" in later["policy"] and "30 000" not in later["policy"]
     assert later["reset"] == later["period"]["end"] == "2027-01-01T00:00:00+00:00"
     assert card(datetime(2027, 1, 1, tzinfo=timezone.utc))["state"].startswith("Pred obnovou")
     broken = sk.quota_sample({**result, "books": {"nike-sk": {"status": "HTTP_401"}}}, now)

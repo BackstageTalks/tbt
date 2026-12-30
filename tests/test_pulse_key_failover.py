@@ -91,11 +91,11 @@ def test_month_stop_crash_and_the_former_free_counts():
         return {"events": [], "hasNextPage": True}
 
     state = Store(usage={"PULSE_K": {"2026-12": 42}, "PULSE_M": {"2026-12": 19}}, months={"2026-12": 37})
-    assert run(state, get)["calls"] == 12 and month(state) == {"2026-12": 12}
+    assert run(state, get)["calls"] == 15 and month(state) == {"2026-12": 15}
     assert set(state.data["usage"]) == {sk.KEY} and "months" not in state.data
     state.data["usage"] = {sk.KEY: {"2026-12": sk.MONTH_PLAN - 4}}
     assert run(state, get)["calls"] == 4 and run(state, get)["status"] == "plan_reserved"
-    assert run(state, get, now=NOW + timedelta(days=9))["calls"] == 12
+    assert run(state, get, now=NOW + timedelta(days=9))["calls"] == 15
 
     def crash(*args):
         raise RuntimeError("interrupted")
@@ -103,7 +103,7 @@ def test_month_stop_crash_and_the_former_free_counts():
     state = Store()
     with pytest.raises(RuntimeError):
         run(state, crash)
-    assert month(state) == {"2026-12": 24}
+    assert month(state) == {"2026-12": 30}
 
 
 def test_month_change_stops_a_running_scan():
@@ -126,7 +126,7 @@ def test_workflow_entry_point_offline(monkeypatch, capsys):
         sk.main()
     monkeypatch.setenv(sk.KEY, "paid")
     sk.main()
-    assert sk.json.loads(capsys.readouterr().out)["calls"] == 12
+    assert sk.json.loads(capsys.readouterr().out)["calls"] == 15
     monkeypatch.setenv("PULSE_TENNIS_BOOK", "first")
     sk.main()
     assert sk.json.loads(capsys.readouterr().out)["calls"] == 3
@@ -157,12 +157,11 @@ def test_daytime_read_leaves_the_remaining_mornings_untouched():
     def get(*args):
         return {"events": [], "hasNextPage": True}
 
-    morning = sk.PAGES * len(sk.READ)
-    limit = sk.MONTH_PLAN - 8 * morning  # NOW is 23 December: eight mornings remain
+    limit = sk.MONTH_PLAN - 8 * sk.MORNING  # NOW is 23 December: eight mornings remain
     state = Store(usage={sk.KEY: {"2026-12": limit - 3}})
     assert run(state, get, pages_cap=1)["calls"] == 3
     assert run(state, get, pages_cap=1) == {"status": "morning_reserved", "used_this_month": limit, "calls": 0}
-    assert run(state, get)["calls"] == morning  # the morning read itself is not held back
+    assert run(state, get)["calls"] == 15  # the morning read itself is not held back
 
     def refused(book, page, key):  # retries cannot eat the reserve either
         raise HTTPError("", 429, "", {}, None)
