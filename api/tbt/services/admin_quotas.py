@@ -327,7 +327,7 @@ def report(now):
             end = datetime.fromisoformat(guard["next_reset_utc"])
             default = dict(EMPTY, kind="daily", zone="UTC", time=end.strftime("%H:%M"))
         if pool == "pulse":  # fixed paid plan, calendar month
-            plan, default = 30_000, dict(EMPTY, kind="monthly", day=1, time="00:00", zone="UTC")
+            plan, default = 500, dict(EMPTY, kind="monthly", day=1, time="00:00", zone="UTC")
         elif pool in PULSE_FREE_POOLS:
             plan, default = 500, dict(EMPTY, kind="monthly", day=1, time="00:00", zone="UTC")
         c = json.loads(row["config"]) if row else default

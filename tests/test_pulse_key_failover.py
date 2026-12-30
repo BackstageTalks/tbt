@@ -91,11 +91,11 @@ def test_month_stop_crash_and_the_former_free_counts():
         return {"events": [], "hasNextPage": True}
 
     state = Store(usage={"PULSE_K": {"2026-12": 42}, "PULSE_M": {"2026-12": 19}}, months={"2026-12": 37})
-    assert run(state, get)["calls"] == 15 and month(state) == {"2026-12": 15}
+    assert run(state, get)["calls"] == 12 and month(state) == {"2026-12": 12}
     assert set(state.data["usage"]) == {sk.KEY} and "months" not in state.data
     state.data["usage"] = {sk.KEY: {"2026-12": sk.MONTH_PLAN - 4}}
     assert run(state, get)["calls"] == 4 and run(state, get)["status"] == "plan_reserved"
-    assert run(state, get, now=NOW + timedelta(days=9))["calls"] == 15
+    assert run(state, get, now=NOW + timedelta(days=9))["calls"] == 12
 
     def crash(*args):
         raise RuntimeError("interrupted")
@@ -103,7 +103,7 @@ def test_month_stop_crash_and_the_former_free_counts():
     state = Store()
     with pytest.raises(RuntimeError):
         run(state, crash)
-    assert month(state) == {"2026-12": 30}
+    assert month(state) == {"2026-12": 24}
 
 
 def test_month_change_stops_a_running_scan():
@@ -126,4 +126,24 @@ def test_workflow_entry_point_offline(monkeypatch, capsys):
         sk.main()
     monkeypatch.setenv(sk.KEY, "paid")
     sk.main()
-    assert sk.json.loads(capsys.readouterr().out)["calls"] == 15
+    assert sk.json.loads(capsys.readouterr().out)["calls"] == 12
+    monkeypatch.setenv("PULSE_TENNIS_BOOK", "first")
+    sk.main()
+    assert sk.json.loads(capsys.readouterr().out)["calls"] == 3
+
+
+def test_first_page_read_keeps_fresh_rows_of_unseen_matches():
+    def row(name, book="nike-sk"):
+        return {"book": book, "event_id": name, "captured_at": (NOW - timedelta(hours=2)).isoformat(),
+                "scheduled_at": (NOW + timedelta(hours=9)).isoformat()}
+
+    def get(book, page, key):
+        assert page == 1
+        return {"events": [{"eventId": "seen"}] if book == "nike-sk" else [], "hasNextPage": True}
+
+    def store():
+        return Store(offer={"captured_at": (NOW - timedelta(hours=2)).isoformat(), "events": [row("seen"), row("later")]})
+
+    state = store()
+    assert run(state, get, pages_cap=1)["calls"] == 3 and month(state) == {"2026-12": 3}
+    assert [item["event_id"] for item in state.data["offer"]["events"]] == ["later"]

@@ -1,6 +1,6 @@
 """Real Slovak lines (aces, more aces, double faults, sets, games) from PulseScore: bounded collector and free reader.
 
-The collector (own workflow) is the only code that calls the provider. One paid key (PULSE_PRO, 30,000 calls a month)
+The collector (own workflow) is the only code that calls the provider. One key (PULSE_PRO, 500 calls a month since 30 December 2026)
 reads every bookmaker; the plan allows one call a minute per bookmaker, so pages are read in rounds. The model process reads the private result and prepares a pick on
 an offered line only; nothing here invents a line, a side or a price.
 """
@@ -21,7 +21,7 @@ BOOKS = {"nike-sk": "Niké", "tipsport": "Tipsport", "fortuna-sk": "Fortuna SK",
 READ = ("nike-sk", "tipsport", "fortuna-sk")  # the bookmakers read; BOOKS names old prices too
 KEY = "PULSE_PRO"
 MARKS = {"nike-sk": "n", "tipsport": "t", "fortuna-sk": "f"}  # public dots, never the names
-MONTH_PLAN, PAGES = 30_000, 5  # calls per UTC month, the only stop; pages per bookmaker in one scan
+MONTH_PLAN, PAGES = 500, 4  # calls per UTC month, the only stop; pages per bookmaker in one full scan
 GAP = 61  # seconds between two calls to one bookmaker (STARTER: 1 request a minute per bookmaker)
 SOURCE, PROVIDER_ID = "pulse_sk", 5
 MAX_AGE = timedelta(hours=8)  # owner 2026-12-20: a late morning offer still gets the 04:45 collection
@@ -277,7 +277,9 @@ def repeatable(error):
     return True
 
 
-def collect(state, now, get=None, pause=None, key=None, clock=None):
+def collect(state, now, get=None, pause=None, key=None, clock=None, pages_cap=None):
+    """`pages_cap`: 1 reads only the first page of every bookmaker and keeps the still fresh rows of the others."""
+    depth = PAGES if pages_cap is None else pages_cap
     pause = pause or time.sleep
     get = get or fetch
     key = (os.environ.get(KEY, "") if key is None else key).strip()
@@ -286,7 +288,7 @@ def collect(state, now, get=None, pause=None, key=None, clock=None):
     utc = now.astimezone(timezone.utc)
     month = utc.strftime("%Y-%m")
     before = usage(state.data, month)
-    cap = max(0, min(MONTH_PLAN - before, 2 * PAGES * len(READ)))
+    cap = max(0, min(MONTH_PLAN - before, 2 * depth * len(READ)))
     if not cap:
         return {"status": "plan_reserved", "used_this_month": before, "calls": 0}
 
@@ -332,7 +334,7 @@ def collect(state, now, get=None, pause=None, key=None, clock=None):
         return None
 
     # Page 1 of every bookmaker, then page 2 and so on: one pause serves all three.
-    for page in range(1, PAGES + 1):
+    for page in range(1, depth + 1):
         for book in list(waiting):
             response = read(book, page)
             if response is None:
@@ -344,7 +346,7 @@ def collect(state, now, get=None, pause=None, key=None, clock=None):
             refreshed.add(book)
             if not payload.get("hasNextPage"):
                 waiting.remove(book)
-            elif page == PAGES:
+            elif page == depth:
                 status[book] = "page_cap"
     offer, doubles, report = [], [], {}
     markets = {name: [] for name in (*SECTIONS, DOUBLES_SECTION)}
@@ -369,8 +371,12 @@ def collect(state, now, get=None, pause=None, key=None, clock=None):
         # A partial scan must not refresh (or claim to have read) unseen bookmakers.
         # Keep still-eligible lines from unseen books under their original row timestamps.
         observed = max([utc] + [captured for book_pages in pages.values() for _, captured in book_pages])
+        # A first-page read says nothing about the matches of the other pages, so they stay as well.
+        seen = {(book, str(event.get("eventId"))) for book in READ for events, _ in pages[book] for event in events}
         retained, pairs_kept = ([row for row in load_offer(state, observed, key) if row.get("book") in READ
-                                 and row["book"] not in refreshed] for key in ("events", "doubles"))
+                                 and (row["book"] not in refreshed
+                                      or depth < PAGES and (row["book"], str(row.get("event_id"))) not in seen)]
+                                for key in ("events", "doubles"))
         state.data["offer"] = {"captured_at": observed.isoformat(), "events": offer + retained,
                                "doubles": doubles + pairs_kept, "coverage": coverage}
     charge(calls)
@@ -755,7 +761,8 @@ def main():
             for pool, sample in free.quota_samples(result, now).items():
                 _stage(pool, sample)
     else:
-        result = collect(State("pulse-sk"), now, clock=lambda: datetime.now(timezone.utc))
+        result = collect(State("pulse-sk"), now, clock=lambda: datetime.now(timezone.utc),
+                         pages_cap=1 if os.environ.get("PULSE_TENNIS_BOOK", "").strip() == "first" else None)
         if result["calls"] and os.getenv("RUNNER_TEMP"):
             from tbt.providers.quota_sample import _stage
             _stage("pulse", quota_sample(result, now))
