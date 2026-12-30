@@ -46,3 +46,11 @@ def test_lowest_price():
     assert validate(board(low),NOW)
     with pytest.raises(ValueError):
         validate(board({**low,"price":1.39}),NOW)
+
+
+def test_league_of_a_pick():
+    for league in ("Czech Liga Pro","TT Cup"):
+        assert validate(board(row(league=league)),NOW)
+    for league in ("Setka Cup","",None,1):
+        with pytest.raises(ValueError):
+            validate(board(row(league=league)),NOW)
