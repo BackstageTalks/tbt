@@ -19,40 +19,34 @@
   const SITE = 'blinq.is-cool.dev';
   const texts = {
     sk: {title: 'BlinQ ako appka', computer: 'Počítač', here: 'toto zariadenie',
-      apk: 'Stiahnuť BlinQ app', android: ['Stiahni a otvor súbor BlinQ.apk.', 'Ak sa Android opýta, povoľ inštaláciu z tohto zdroja.', 'Otvor BlinQ, prihlás sa a povoľ upozornenia.'],
-      androidNote: 'Appka potrebuje v telefóne Chrome.',
-      ios: ['Otvor BlinQ v prehliadači Safari.', 'Klepni na Zdieľať → Pridať na plochu.', 'Otvor BlinQ z plochy a povoľ upozornenia.'], iosNote: 'Upozornenia fungujú od iOS 16.4.',
-      install: 'Nainštalovať BlinQ', pc: ['Otvor BlinQ v Chrome alebo Edge.', 'V riadku s adresou klikni na ikonu inštalácie.'],
+      apk: 'Stiahnuť BlinQ app', android: ['Stiahni a otvor súbor BlinQ.apk', 'Ak sa Android opýta, povoľ inštaláciu z tohto zdroja', 'Otvor BlinQ, prihlás sa a povoľ upozornenia'],
+      ios: ['Otvor BlinQ v prehliadači Safari', 'Klepni na Zdieľať → Pridať na plochu', 'Otvor BlinQ z plochy a povoľ upozornenia'], iosNote: 'Upozornenia fungujú od iOS 16.4.',
+      install: 'Nainštalovať BlinQ', pc: ['Otvor BlinQ v prehliadači, ktorý podporuje inštaláciu aplikácií', 'V ponuke prehliadača alebo v paneli s adresou vyber možnosť inštalácie'],
       scan: 'Naskenuj telefónom a pokračuj v ňom.', onPc: 'Na počítači otvor'},
     cz: {title: 'BlinQ jako aplikace', computer: 'Počítač', here: 'toto zařízení',
-      apk: 'Stáhnout BlinQ app', android: ['Stáhni a otevři soubor BlinQ.apk.', 'Pokud se Android zeptá, povol instalaci z tohoto zdroje.', 'Otevři BlinQ, přihlas se a povol upozornění.'],
-      androidNote: 'Aplikace potřebuje v telefonu Chrome.',
-      ios: ['Otevři BlinQ v prohlížeči Safari.', 'Klepni na Sdílet → Přidat na plochu.', 'Otevři BlinQ z plochy a povol upozornění.'], iosNote: 'Upozornění fungují od iOS 16.4.',
-      install: 'Nainstalovat BlinQ', pc: ['Otevři BlinQ v Chrome nebo Edge.', 'V řádku s adresou klikni na ikonu instalace.'],
+      apk: 'Stáhnout BlinQ app', android: ['Stáhni a otevři soubor BlinQ.apk', 'Pokud se Android zeptá, povol instalaci z tohoto zdroje', 'Otevři BlinQ, přihlas se a povol upozornění'],
+      ios: ['Otevři BlinQ v prohlížeči Safari', 'Klepni na Sdílet → Přidat na plochu', 'Otevři BlinQ z plochy a povol upozornění'], iosNote: 'Upozornění fungují od iOS 16.4.',
+      install: 'Nainstalovat BlinQ', pc: ['Otevři BlinQ v prohlížeči, který podporuje instalaci aplikací', 'V nabídce prohlížeče nebo v adresním řádku vyber možnost instalace'],
       scan: 'Naskenuj telefonem a pokračuj v něm.', onPc: 'Na počítači otevři'},
     en: {title: 'BlinQ as an app', computer: 'Computer', here: 'this device',
-      apk: 'Download BlinQ app', android: ['Download and open the file BlinQ.apk.', 'If Android asks, allow installs from this source.', 'Open BlinQ, sign in and allow notifications.'],
-      androidNote: 'The app needs Chrome on the phone.',
-      ios: ['Open BlinQ in Safari.', 'Tap Share → Add to Home Screen.', 'Open BlinQ from the Home Screen and allow notifications.'], iosNote: 'Notifications work from iOS 16.4.',
-      install: 'Install BlinQ', pc: ['Open BlinQ in Chrome or Edge.', 'Click the install icon in the address bar.'],
+      apk: 'Download BlinQ app', android: ['Download and open the file BlinQ.apk', 'If Android asks, allow installs from this source', 'Open BlinQ, sign in and allow notifications'],
+      ios: ['Open BlinQ in Safari', 'Tap Share → Add to Home Screen', 'Open BlinQ from the Home Screen and allow notifications'], iosNote: 'Notifications work from iOS 16.4.',
+      install: 'Install BlinQ', pc: ['Open BlinQ in a browser that supports app installation', 'Select the install option in the browser menu or address bar'],
       scan: 'Scan with your phone and continue there.', onPc: 'On a computer open'},
     de: {title: 'BlinQ als App', computer: 'Computer', here: 'dieses Gerät',
-      apk: 'BlinQ-App laden', android: ['Datei BlinQ.apk laden und öffnen.', 'Falls Android fragt, die Installation aus dieser Quelle erlauben.', 'BlinQ öffnen, anmelden und Mitteilungen erlauben.'],
-      androidNote: 'Die App benötigt Chrome auf dem Handy.',
-      ios: ['BlinQ in Safari öffnen.', 'Teilen → Zum Home-Bildschirm wählen.', 'BlinQ vom Home-Bildschirm öffnen und Mitteilungen erlauben.'], iosNote: 'Mitteilungen funktionieren ab iOS 16.4.',
-      install: 'BlinQ installieren', pc: ['BlinQ in Chrome oder Edge öffnen.', 'In der Adresszeile auf das Installationssymbol klicken.'],
+      apk: 'BlinQ-App laden', android: ['Datei BlinQ.apk laden und öffnen', 'Falls Android fragt, die Installation aus dieser Quelle erlauben', 'BlinQ öffnen, anmelden und Mitteilungen erlauben'],
+      ios: ['BlinQ in Safari öffnen', 'Teilen → Zum Home-Bildschirm wählen', 'BlinQ vom Home-Bildschirm öffnen und Mitteilungen erlauben'], iosNote: 'Mitteilungen funktionieren ab iOS 16.4.',
+      install: 'BlinQ installieren', pc: ['Öffne BlinQ in einem Browser, der die Installation von Apps unterstützt', 'Wähle im Browsermenü oder in der Adressleiste die Installationsoption'],
       scan: 'Mit dem Handy scannen und dort fortfahren.', onPc: 'Am Computer öffnen'},
     pl: {title: 'BlinQ jako aplikacja', computer: 'Komputer', here: 'to urządzenie',
-      apk: 'Pobierz aplikację BlinQ', android: ['Pobierz i otwórz plik BlinQ.apk.', 'Jeśli Android zapyta, zezwól na instalację z tego źródła.', 'Otwórz BlinQ, zaloguj się i zezwól na powiadomienia.'],
-      androidNote: 'Aplikacja wymaga Chrome w telefonie.',
-      ios: ['Otwórz BlinQ w Safari.', 'Wybierz Udostępnij → Do ekranu początkowego.', 'Otwórz BlinQ z ekranu początkowego i zezwól na powiadomienia.'], iosNote: 'Powiadomienia działają od iOS 16.4.',
-      install: 'Zainstaluj BlinQ', pc: ['Otwórz BlinQ w Chrome lub Edge.', 'Kliknij ikonę instalacji w pasku adresu.'],
+      apk: 'Pobierz aplikację BlinQ', android: ['Pobierz i otwórz plik BlinQ.apk', 'Jeśli Android zapyta, zezwól na instalację z tego źródła', 'Otwórz BlinQ, zaloguj się i zezwól na powiadomienia'],
+      ios: ['Otwórz BlinQ w Safari', 'Wybierz Udostępnij → Do ekranu początkowego', 'Otwórz BlinQ z ekranu początkowego i zezwól na powiadomienia'], iosNote: 'Powiadomienia działają od iOS 16.4.',
+      install: 'Zainstaluj BlinQ', pc: ['Otwórz BlinQ w przeglądarce obsługującej instalowanie aplikacji', 'Wybierz opcję instalacji w menu przeglądarki lub na pasku adresu'],
       scan: 'Zeskanuj telefonem i kontynuuj na nim.', onPc: 'Na komputerze otwórz'},
     hu: {title: 'BlinQ alkalmazásként', computer: 'Számítógép', here: 'ez az eszköz',
-      apk: 'BlinQ app letöltése', android: ['Töltsd le és nyisd meg a BlinQ.apk fájlt.', 'Ha az Android kéri, engedélyezd a telepítést ebből a forrásból.', 'Nyisd meg a BlinQ-et, jelentkezz be, és engedélyezd az értesítéseket.'],
-      androidNote: 'Az alkalmazáshoz Chrome kell a telefonon.',
-      ios: ['Nyisd meg a BlinQ-et Safariban.', 'Koppints: Megosztás → Főképernyőhöz adás.', 'Nyisd meg a BlinQ-et a főképernyőről, és engedélyezd az értesítéseket.'], iosNote: 'Az értesítések iOS 16.4-től működnek.',
-      install: 'BlinQ telepítése', pc: ['Nyisd meg a BlinQ-et Chrome-ban vagy Edge-ben.', 'Kattints a telepítés ikonra a címsorban.'],
+      apk: 'BlinQ app letöltése', android: ['Töltsd le és nyisd meg a BlinQ.apk fájlt', 'Ha az Android kéri, engedélyezd a telepítést ebből a forrásból', 'Nyisd meg a BlinQ-et, jelentkezz be, és engedélyezd az értesítéseket'],
+      ios: ['Nyisd meg a BlinQ-et Safariban', 'Koppints: Megosztás → Főképernyőhöz adás', 'Nyisd meg a BlinQ-et a főképernyőről, és engedélyezd az értesítéseket'], iosNote: 'Az értesítések iOS 16.4-től működnek.',
+      install: 'BlinQ telepítése', pc: ['Nyisd meg a BlinQ alkalmazást egy olyan böngészőben, amely támogatja az alkalmazások telepítését', 'Válaszd a telepítést a böngésző menüjében vagy a címsorban'],
       scan: 'Olvasd be a telefonoddal, és folytasd ott.', onPc: 'Számítógépen nyisd meg'}
   };
   const locale = new URLSearchParams(location.search).get('lang')?.toLowerCase();
@@ -97,7 +91,7 @@
       const link = el('a', 'blinq-app-action', copy.apk);
       link.href = APK;
       link.download = 'BlinQ.apk';
-      return [link, steps(copy.android), el('small', '', copy.androidNote)];
+      return [link, steps(copy.android)];
     }
     if (choice === 'ios') return [steps(copy.ios), el('small', '', copy.iosNote)];
     if (device !== 'computer') return [el('p', '', `${copy.onPc} ${SITE}`)];
