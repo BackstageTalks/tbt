@@ -7,7 +7,7 @@ on:
         description: Unused since TennisRaptor was retired; kept so an external cron that sends it is not rejected
         default: main,B,BT,D,K,L,M
       ash_accounts:
-        description: Unused, only the main account (secret ASH) collects; kept so an external cron that sends it is not rejected
+        description: Unused, two keys (secrets ASHATP and ASHWTA) have fixed tasks; kept so an external cron that sends it is not rejected
         default: main
       check_only:
         description: Verify keys, storage and CDB at any hour; no provider calls
@@ -27,7 +27,6 @@ jobs:
     timeout-minutes: 80
     env:
       PYTHONPATH: api:scripts:.
-      ASH_ACCOUNTS: main
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,10 +48,11 @@ jobs:
           GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           BLINQ_QUOTA_SAMPLE: '1'
-          ASH: ${{ secrets.ASH }}
+          ASH: ${{ secrets.ASHATP || secrets.ASH }}
+          ASH_B: ${{ secrets.ASHWTA || secrets.ASH_B }}
         run: |
           set -euo pipefail
-          args=(--history .cache/tennis/cdb --ash-accounts "$ASH_ACCOUNTS")
+          args=(--history .cache/tennis/cdb --two-keys)
           if [[ "$CHECK_ONLY" == true ]]; then args+=(--check); fi
           { echo '### API.SH'; echo '```json'; } >> "$GITHUB_STEP_SUMMARY"
           code=0

@@ -52,8 +52,8 @@ jobs:
           GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           BLINQ_QUOTA_SAMPLE: '1'
-          ASH: ${{ inputs.account == 'ash:main' && secrets.ASH || '' }}
-          ASH_B: ${{ inputs.account == 'ash:B' && secrets.ASH_B || '' }}
+          ASH: ${{ inputs.account == 'ash:main' && (secrets.ASHATP || secrets.ASH) || '' }}
+          ASH_B: ${{ inputs.account == 'ash:B' && (secrets.ASHWTA || secrets.ASH_B) || '' }}
           ASH_BT: ${{ inputs.account == 'ash:BT' && secrets.ASH_BT || '' }}
           ASH_D: ${{ inputs.account == 'ash:D' && secrets.ASH_D || '' }}
           ASH_M: ${{ inputs.account == 'ash:M' && secrets.ASH_M || '' }}

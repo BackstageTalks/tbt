@@ -36,7 +36,7 @@ jobs:
         run: python scripts/download_stable_cdb.py --repository "$TBT_DATA_REPOSITORY" --out .cache/ta/cdb --report .cache/ta/source.json
       - name: Archive player profiles
         env:
-          APISH_KEY: ${{ secrets.ASH }}
+          APISH_KEY: ${{ secrets.ASHATP || secrets.ASH }}
           TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           CALLS: ${{ inputs.calls }}
         run: python scripts/apish_player_profiles.py --history .cache/ta/cdb --calls "$CALLS"
