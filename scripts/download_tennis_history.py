@@ -1571,6 +1571,7 @@ def main():
                     report["api_pro"] = empty_events.policy.report(provider.request_count)
                     report["cooldown_held"] = empty_events.cooldown_held
                 report["empty_events_deferred"] = empty_events.deferred
+                report["empty_event_cohort_diagnostics"] = empty_events.cohort_diagnostics()
                 report["empty_event_prefix_stop"] = int(empty_events.empty_prefix_stop)
                 report["empty_event_siblings_held"] = empty_events.skipped_same_day
                 if empty_events.diverse_night_probe:

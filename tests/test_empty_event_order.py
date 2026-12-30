@@ -362,3 +362,60 @@ def test_ordinary_itf_cap_does_not_preempt_positive_regular_deferred_probes(matc
     assert not _continue_regular_after_itf_cap(True, None, example)
     assert not _continue_regular_after_itf_cap(True, ordinary, _night_row(
         match_factory, "regular", "atp", 2026, "regular"))
+
+
+def test_cohort_diagnostics_count_actual_deferred_and_probe_pool_without_ids(match_factory):
+    cooled = _night_row(match_factory, "cooled-c", "atp", 2026, "cooled")
+    regular = _night_row(match_factory, "regular-c", "atp", 2026, "regular")
+    old = _night_row(match_factory, "old-c", "wta", 2025, "old")
+    itf = replace(_match(match_factory, "itf-c", event="itf"), tour="wta",
+                  tournament_level="ITF Women")
+    ordinary = _night_row(match_factory, "ordinary-c", "atp", 2026, "ordinary")
+    marker = {"_tbt_statistics": {"status": "unavailable", "reason": EMPTY,
+                                "fetched_at": (NOW - timedelta(days=1)).isoformat()}}
+    stored = [replace(cooled, match_id=f"cooled-s{i}", provider_payload=marker) for i in range(3)]
+    stored += [replace(row, match_id=f"{row.match_id}-s{i}", provider_payload=_answered(False))
+               for row in (regular, old, itf) for i in range(2)]
+    candidates = [cooled, regular, old, itf, ordinary]
+    order = EmptyEventOrder(candidates, stored, NOW, diverse_night_probe=True,
+                            stop_empty_day=True, preferred_year=2026)
+    order.policy = object()
+    seen = _ask(order, {row.match_id: row is ordinary for row in candidates})
+    assert seen == ["ordinary-c", "regular-c", "old-c", "itf-c"]
+    result = order.cohort_diagnostics()
+    assert result["eligible_complete"] and result["ordinary_scan_complete"]
+    assert result["probe_pool_classification_complete"]
+    cohorts = result["by_utc_year_tour_lane"]
+    assert cohorts["2026:atp:regular"] == {
+        "eligible": 3, "scanned": 3, "deferred": 2, "cooled": 1,
+        "prior_empty_probe_eligible": 1, "discovery_yielded": 1, "recovered_yielded": 0}
+    assert cohorts["2025:wta:regular"]["prior_empty_probe_eligible"] == 1
+    assert cohorts["2026:wta:itf"]["prior_empty_probe_eligible"] == 1
+    assert sum(c["deferred"] for c in cohorts.values()) == order.deferred
+    assert sum(c["cooled"] for c in cohorts.values()) == order.cooldown_held
+    assert sum(c["discovery_yielded"] for c in cohorts.values()) == order.probe_yielded
+
+
+def test_cohort_diagnostics_partial_scan_is_explicit_and_year_is_utc(match_factory):
+    deferred = _night_row(match_factory, "deferred", "atp", 2026, "deferred")
+    ordinary = replace(_night_row(match_factory, "ordinary", "wta", 2026, "ordinary"),
+                       scheduled_at=datetime(2026, 1, 1, 0, 30,
+                                             tzinfo=timezone(timedelta(hours=2))))
+    untouched = _night_row(match_factory, "untouched", "wta", 2026, "untouched")
+    stored = [replace(deferred, match_id=f"stored-{i}", provider_payload=_answered(False))
+              for i in range(2)]
+    order = EmptyEventOrder([deferred, ordinary, untouched], stored, NOW,
+                            diverse_night_probe=True, preferred_year=2026)
+    iterator = iter(order)
+    assert next(iterator) is ordinary
+    result = order.cohort_diagnostics()
+    assert result["eligible_complete"]
+    assert not result["ordinary_scan_complete"]
+    assert not result["probe_pool_classification_complete"]
+    cohorts = result["by_utc_year_tour_lane"]
+    assert cohorts["2026:atp:regular"]["deferred"] == 1
+    assert cohorts["2025:wta:regular"]["scanned"] == 1
+    assert cohorts["2026:wta:regular"]["eligible"] == 1
+    assert cohorts["2026:wta:regular"]["scanned"] == 0
+    assert sum(c["prior_empty_probe_eligible"] for c in cohorts.values()) == 0
+    iterator.close()
