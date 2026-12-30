@@ -94,6 +94,13 @@ class EmptyEventOrder:
         self.preferred_year = preferred_year
         # These are yielded discoveries, not paid attempts or persisted gains.
         self.discovery_yielded_by_cohort = Counter()
+        # Reporting only: never materialize or advance a lazy candidate iterator.
+        self._cohort_counts = defaultdict(Counter)
+        self.eligible_cohort_counts_complete = isinstance(candidates, (list, tuple))
+        self.probe_pool_classification_complete = False
+        if self.eligible_cohort_counts_complete:
+            for match in candidates:
+                self._count_cohort(match, "eligible")
         for match in stored:
             self._learn(match)
             if stop_empty_day and match.scheduled_at <= self.settled_before and _answer(match) is False:
@@ -123,6 +130,26 @@ class EmptyEventOrder:
     @staticmethod
     def _probe_cohort(match):
         return (str(match.tour or "unknown").lower(), utc_year(match))
+
+    def _count_cohort(self, match, field):
+        tour, year = self._probe_cohort(match)
+        tour = tour if tour in {"atp", "wta"} else "unknown"
+        lane = "itf" if match_is_itf_like(match) else "regular"
+        self._cohort_counts[f"{year}:{tour}:{lane}"][field] += 1
+
+    def cohort_diagnostics(self):
+        """Aggregate candidate counts, not requests, gains or complete provider coverage."""
+        fields = ("eligible", "scanned", "deferred", "cooled",
+                  "prior_empty_probe_eligible", "discovery_yielded", "recovered_yielded")
+        return {
+            "eligible_complete": self.eligible_cohort_counts_complete,
+            "ordinary_scan_complete": self.ordinary_scan_complete,
+            "probe_pool_classification_complete": self.probe_pool_classification_complete,
+            "by_utc_year_tour_lane": {
+                key: {field: counts[field] for field in fields}
+                for key, counts in sorted(self._cohort_counts.items())
+            },
+        }
 
     def _probe_rotations(self, groups):
         if not self.diverse_night_probe:
@@ -159,9 +186,13 @@ class EmptyEventOrder:
     def __iter__(self):
         later = []
         for match in self.candidates:
+            if not self.eligible_cohort_counts_complete:
+                self._count_cohort(match, "eligible")
+            self._count_cohort(match, "scanned")
             if self._hopeless(match):
                 later.append(match)
                 self.deferred += 1
+                self._count_cohort(match, "deferred")
                 continue
             yield match
             self._learn(match)
@@ -173,8 +204,13 @@ class EmptyEventOrder:
             day = _groups(match)[0][0]
             if self.policy and day in self.cooling and self.misses[day] >= 3 and not self.hits[day]:
                 self.cooldown_held += 1
+                self._count_cohort(match, "cooled")
                 continue
             groups[day].append(match)
+            self._count_cohort(match, "prior_empty_probe_eligible")
+        self.probe_pool_classification_complete = True
+        if self.ordinary_scan_complete:
+            self.eligible_cohort_counts_complete = True
         rotations = self._probe_rotations(groups)
         recovered = []
         # Sample at least a quarter of the discovery allowance and cover
@@ -193,6 +229,7 @@ class EmptyEventOrder:
                          if before is False else None)
             self.deferred_asked += 1
             self.probe_yielded += 1
+            self._count_cohort(match, "discovery_yielded")
             if self.diverse_night_probe:
                 tour, year = self._probe_cohort(match)
                 self.discovery_yielded_by_cohort[f"{tour}:{year}"] += 1
@@ -221,4 +258,5 @@ class EmptyEventOrder:
             for match in rows:
                 self.deferred_asked += 1
                 self.recovered_yielded += 1
+                self._count_cohort(match, "recovered_yielded")
                 yield match
