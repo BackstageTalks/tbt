@@ -1,0 +1,35 @@
+name: SportsAPI Pro V2 isolated coverage pilot
+on:
+  workflow_dispatch:
+    inputs:
+      approval:
+        description: Type SAP V2 9 DATA to confirm this exact fixed-date pilot
+        type: string
+        required: true
+      free_no_topup_confirmed:
+        description: Confirm Free account, no paid balance or auto top-up, no concurrent spending
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: sap-v2-isolated-coverage-pilot
+  cancel-in-progress: false
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && vars.SAP_V2_PILOT_ENABLED == 'on' && inputs.approval == 'SAP V2 9 DATA' && inputs.free_no_topup_confirmed == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - name: Checkout exact revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Offline tests
+        run: python3 -m unittest discover -s tests -p test_sap_v2_coverage_probe.py
+      - name: Read-only fixed-date aggregate probe
+        env:
+          SAP: ${{ secrets.SAP }}
+          SAP_PILOT_APPROVAL: ${{ inputs.approval }}
+          SAP_FREE_NO_TOPUP_CONFIRMED: ${{ inputs.free_no_topup_confirmed }}
+        run: python3 scripts/sap_v2_coverage_probe.py
