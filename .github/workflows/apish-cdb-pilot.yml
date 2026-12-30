@@ -44,7 +44,7 @@ jobs:
         run: python scripts/download_stable_cdb.py --repository BackstageTalks/tbt-data --out .cache/pilot/cdb --report .cache/pilot/source.json
       - name: Measure NULL fills
         env:
-          APISH_KEY: ${{ secrets.ASH }}
+          APISH_KEY: ${{ secrets.ASHATP || secrets.ASH }}
           CALLS: ${{ inputs.calls }}
         run: |
           set -euo pipefail

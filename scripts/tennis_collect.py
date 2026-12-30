@@ -25,6 +25,9 @@ SLOTS = ("main", "B", "BT", "D", "K", "L", "M")
 DAILY, MONTHLY, CHUNK = 30, 960, 10  # 1 000/month per account, spread over the month
 ABSTRACT = "https://api.api.sh/tennisabstract/v1/"
 REFUSED = (401, 402, 403, 429)
+PROFILES = 5  # player profiles a day, the rest of the WTA key goes to histories
+# Daily run: two keys, each with its own tasks and limits. One key never takes over for the other.
+KEYS = {"main": ("M", "BT", "main"), "B": ("D", "B")}  # ATP: surface speed, Elo, histories; WTA: profiles, histories
 
 
 def secret(slot):
@@ -371,10 +374,24 @@ def ash(acc, rows, today, have, target_year=None):
 MANUAL = {f"ash:{s}": s for s in SLOTS if s not in ("K", "L")}
 
 
+def key_spent(state, key, day, days=31):
+    """Calls on one key: its own ones and its other tasks on two-key days."""
+    first = (dt.date.fromisoformat(day) - dt.timedelta(days=days - 1)).isoformat()
+    others = [f"ash:{s}" for s in KEYS[key] if s != key]
+    return state.spent(f"ash:{key}", day, days) + sum(
+        (entry.get("used") or {}).get(name, 0) for d, entry in state.data.get("days", {}).items()
+        if first <= d <= day and entry.get("two_keys") for name in others)
+
+
+def key_room(state, key, day):
+    return max(0, min(DAILY - key_spent(state, key, day, 1), MONTHLY - key_spent(state, key, day)))
+
+
 def payment_cooldown(state, name, today):
     day = today.isoformat()
     refused = [d for d, entry in state.data.get("days", {}).items()
-               if d < day and entry.get("report", {}).get(name, {}).get("stop") == "HTTP_402"]
+               if d < day and any(entry.get("report", {}).get(slot, {}).get("stop") == "HTTP_402" for slot in
+                                  ([f"ash:{s}" for s in KEYS.get(name[4:], ())] if entry.get("two_keys") else [name]))]
     refused += [d for d, entries in state.data.get("manual", {}).items()
                 if d < day and entries.get(name, {}).get("report", {}).get("stop") == "HTTP_402"]
     return bool(refused and (today - dt.date.fromisoformat(max(refused))).days < 7)
@@ -388,14 +405,21 @@ def manual_room(state, name, day):
         return 0
     if nightly.get("used", {}) is None or report.get("stop") or any(k.startswith("HTTP_5") for k in report):
         return 0
+    key = name[4:]
+    if key in KEYS:
+        if nightly.get("two_keys") and any(nightly.get("report", {}).get(f"ash:{s}", {}).get("stop") for s in KEYS[key]):
+            return 0
+        return key_room(state, key, day)
     return max(0, min(DAILY - state.spent(name, day, days=1), MONTHLY - state.spent(name, day)))
 
 
 def run(state, rows, chosen=SLOTS, get=http_get, clock=lambda: dt.datetime.now(TZ), run_id="local", pause=1.1,
         have=(), manual=None, max_requests=None, target_year=None, free_only_confirmed=False,
-        proof=account_proof, transport=ash_get):
+        proof=account_proof, transport=ash_get, two_keys=False):
     if max_requests is not None and (manual is None or not 1 <= max_requests <= DAILY):
         raise ValueError(f"max_requests requires a manual account and a value from 1 to {DAILY}")
+    if two_keys and manual is not None:
+        raise ValueError("two keys apply to the daily run only")
     if target_year is not None and (target_year != 2026 or manual not in ("ash:main", "ash:B") or not free_only_confirmed):
         raise ValueError("2026 target requires history account and free-only confirmation")
     start = clock()
@@ -426,6 +450,14 @@ def run(state, rows, chosen=SLOTS, get=http_get, clock=lambda: dt.datetime.now(T
         for old in sorted(ledger)[:-40]:
             del ledger[old]
         state.save()
+    elif two_keys:
+        room = {key: key_room(state, key, day) for key in KEYS}
+        cooling = {key: payment_cooldown(state, f"ash:{key}", today) for key in KEYS}
+        plan = [s for tasks in KEYS.values() for s in tasks]
+        if not state.claim(day, run_id, {f"ash:{key}": n for key, n in room.items()}):
+            return {"status": "already_claimed"}
+        state.data["days"][day]["two_keys"] = True
+        blocked = set()
     else:
         claimed = state.data.get("manual", {}).get(day, {})
         plan = [s for s in plan if f"ash:{s}" not in claimed]
@@ -433,10 +465,17 @@ def run(state, rows, chosen=SLOTS, get=http_get, clock=lambda: dt.datetime.now(T
             return {"status": "already_claimed"}
     report = {}
     for slot in plan:
-        acc = Account(state, slot, caps[f"ash:{slot}"], get, clock, f"{day}-{run_id}", pause)
+        use = get
+        if two_keys:
+            key = next(k for k, tasks in KEYS.items() if slot in tasks)
+            if key in blocked:
+                continue  # the same key would be refused again
+            caps[f"ash:{slot}"] = min(room[key], PROFILES) if slot == "D" else room[key]
+            use = lambda _, path, params, key=key: get(key, path, params)
+        acc = Account(state, slot, caps[f"ash:{slot}"], use, clock, f"{day}-{run_id}", pause)
         # Do not repeat yesterday's payment refusal on each daily schedule.
         try:
-            if payment_cooldown(state, acc.name, today):
+            if cooling[key] if two_keys else payment_cooldown(state, acc.name, today):
                 acc.stop = "payment_cooldown"
             else:
                 ash(acc, rows, today, have, target_year)
@@ -444,6 +483,10 @@ def run(state, rows, chosen=SLOTS, get=http_get, clock=lambda: dt.datetime.now(T
             acc.stop = "provider_errors"
             acc.c["error_" + type(exc).__name__] += 1
         report[acc.name] = acc.report()
+        if two_keys:
+            room[key] -= acc.c["calls"]
+            if acc.stop and acc.stop != "provider_errors":
+                blocked.add(key)
     if manual is not None:
         entry.update(used=report[manual]["calls"], finished=clock().isoformat(), report=report[manual])
     else:
@@ -461,6 +504,7 @@ def main():
     p.add_argument("--max-requests", type=int, help=f"Manual attempt ceiling (1–{DAILY})")
     p.add_argument("--history", type=Path)
     p.add_argument("--ash-accounts", default=",".join(SLOTS))
+    p.add_argument("--two-keys", action="store_true", help="daily run: ATP key and WTA key, each with its own tasks and limits")
     p.add_argument("--check", action="store_true", help="verify everything, no provider call and no state write")
     p.add_argument("--target-year", type=int, choices=[2026])
     p.add_argument("--quota-proof", action="store_true", help="free account GET only; no ledger writes")
@@ -480,7 +524,9 @@ def main():
     chosen = accounts(a.ash_accounts)
     if a.manual:
         chosen = [MANUAL[a.manual]]
-    names = [secret(s) for s in chosen]
+    if a.two_keys and a.manual:
+        p.error("--two-keys applies to the daily run only")
+    names = [secret(k) for k in KEYS] if a.two_keys else [secret(s) for s in chosen]
     absent = [n for n in names if not os.environ.get(n, "").strip()]
     if absent:
         raise SystemExit("missing secrets: " + ", ".join(absent))
@@ -513,13 +559,13 @@ def main():
                           "claimed_today": today.isoformat() in state.data.get("days", {})}, indent=1))
         return
     have = ()
-    if "D" in chosen:
+    if a.two_keys or "D" in chosen:
         from apish_player_profiles import archived
         have = archived()
     try:
         result = run(state, rows, chosen, have=have, manual=a.manual, max_requests=a.max_requests,
                      target_year=a.target_year, free_only_confirmed=a.free_only_confirmed,
-                     run_id=os.environ.get("GITHUB_RUN_ID", "local"))
+                     two_keys=a.two_keys, run_id=os.environ.get("GITHUB_RUN_ID", "local"))
     except ProofError as exc:
         raise SystemExit("free account proof: " + str(exc)) from None
     print(json.dumps(result, indent=1, sort_keys=True), flush=True)

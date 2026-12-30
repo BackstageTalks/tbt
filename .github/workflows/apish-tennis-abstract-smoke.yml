@@ -24,7 +24,7 @@ jobs:
       - name: Check authentication and optionally sample bilateral stats
         shell: bash
         env:
-          APISH_KEY: ${{ secrets.ASH }}
+          APISH_KEY: ${{ secrets.ASHATP || secrets.ASH }}
           PROBE_MODE: ${{ inputs.mode }}
           FREE_ONLY_CONFIRMED: ${{ inputs.free_only_confirmed }}
         run: |

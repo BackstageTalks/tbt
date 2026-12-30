@@ -336,3 +336,96 @@ def test_older_state_of_retired_sources_is_ignored():
     log = []
     out = tc.run(state, [], ["BT"], provider(log), lambda: NOW)
     assert set(out["accounts"]) == {"ash:BT"} and {x[0] for x in log} == {"BT"}
+
+
+def two_keys(files, rows, get, day=0, **kw):
+    return tc.run(fake_state("nightly", files)[0], rows, get=get, clock=lambda: NOW + dt.timedelta(days=day),
+                  run_id=str(day), two_keys=True, **kw)
+
+
+def history_rows(count, tours):
+    from test_apish_priority import eligible
+    out = []
+    for i in range(count):
+        tour, x = tours[i % len(tours)], chr(97 + i // 26) + chr(97 + i % 26)
+        a, b = f"a{i}", f"b{i}"
+        item = eligible(f"h{i}", p1=(a, f"Adam Player{x}x"), p2=(b, f"Boris Other{x}y"), winner=a)
+        out.append({**item, "tour": tour})
+    return out
+
+
+def test_two_keys_have_fixed_tasks_and_separate_limits():
+    rows, files = history_rows(400, ["atp", "wta"]), {}
+    for day in range(3):
+        log = []
+        out = two_keys(files, rows, provider(log), day)
+        assert {k: sum(x[0] == k for x in log) for k in ("main", "B")} == {"main": tc.DAILY, "B": tc.DAILY}
+        assert sum(a["calls"] for a in out["accounts"].values()) == len(log)
+        assert {x[2]["tour"] for x in log if x[0] == "main" and x[1] == "matches"} == {"atp"}
+        assert {x[2]["tour"] for x in log if x[0] == "B" and x[1] == "matches"} == {"wta"}
+        assert sum(x[1] == "player" for x in log if x[0] == "B") == tc.PROFILES
+        # 19 December 2026 is a Saturday: the boards come once in this week and once from Monday.
+        assert [x[1] for x in log if x[0] == "main" and x[1] != "matches"] == (["report", "elo", "elo"] if day != 1 else [])
+    state, today = fake_state("nightly", files)[0], (NOW + dt.timedelta(days=2)).date().isoformat()
+    for key in tc.KEYS:
+        assert tc.key_spent(state, key, today) == 3 * tc.DAILY and tc.manual_room(state, "ash:" + key, today) == 0
+
+
+@pytest.mark.parametrize("status", ["HTTP_401", "HTTP_402", "HTTP_429"])
+def test_a_refused_key_is_asked_once_and_never_replaced(status):
+    files, rows, log = {}, history_rows(200, ["atp", "wta"]), []
+    ok = provider([])
+
+    def get(key, path, params):
+        log.append((key, path))
+        if key == "B":
+            raise tc.Stop(status)
+        return ok(key, path, params)
+    out = two_keys(files, rows, get)
+    assert sum(k == "B" for k, _ in log) == 1 and sum(k == "main" for k, _ in log) == tc.DAILY
+    assert out["accounts"]["ash:main"]["outcome"] != "failure" and "ash:B" not in out["accounts"]
+    two_keys(files, rows, get, 1)
+    assert sum(k == "B" for k, _ in log) == (1 if status == "HTTP_402" else 2)
+
+
+def test_two_keys_count_only_their_own_calls():
+    state, _ = fake_state("nightly")
+    state.data = {"days": {"2026-12-18": {"used": {"ash:B": 9, "ash:main": 10, "ash:D": 500}, "report": {"ash:D": {"stop": "HTTP_402"}}},
+                           "2026-12-17": {"two_keys": True, "used": {"ash:main": 20, "ash:BT": 2, "ash:D": 5, "ash:B": tc.MONTHLY - 18},
+                                          "report": {}}}}
+    assert [tc.key_spent(state, k, "2026-12-19") for k in ("main", "B")] == [32, tc.MONTHLY - 4]
+    assert not tc.payment_cooldown(state, "ash:B", NOW.date())
+    log = []
+    tc.run(state, history_rows(200, ["atp", "wta"]), get=provider(log), clock=lambda: NOW, two_keys=True)
+    assert sum(x[0] == "B" for x in log) == 4
+
+
+def test_two_keys_killed_run_counts_as_fully_spent():
+    files = {}
+
+    def die(*args):
+        raise KeyboardInterrupt
+    with pytest.raises(KeyboardInterrupt):
+        two_keys(files, history_rows(4, ["atp", "wta"]), die)
+    state = fake_state("nightly", files)[0]
+    assert [tc.key_spent(state, k, NOW.date().isoformat()) for k in tc.KEYS] == [tc.DAILY] * 2
+
+
+def test_two_keys_cli_needs_exactly_two_secrets(monkeypatch, capsys):
+    import apish_cdb_pilot
+    import json
+    state, _ = fake_state("nightly")
+    monkeypatch.setattr(tc, "State", lambda _: state)
+    monkeypatch.setattr(apish_cdb_pilot, "load", lambda *_, **kw: [row(0)])
+    for slot in tc.SLOTS:
+        monkeypatch.delenv(tc.secret(slot), raising=False)
+    monkeypatch.setenv("ASH", "fake-atp")
+    monkeypatch.setattr(sys, "argv", ["tennis_collect.py", "--two-keys", "--check"])
+    with pytest.raises(SystemExit, match="ASH_B"):
+        tc.main()
+    monkeypatch.setenv("ASH_B", "fake-atp")
+    with pytest.raises(SystemExit, match="share one key"):
+        tc.main()
+    monkeypatch.setenv("ASH_B", "fake-wta")
+    tc.main()
+    assert json.loads(capsys.readouterr().out)["accounts"] == 2 and not state.data
