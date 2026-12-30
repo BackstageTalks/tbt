@@ -1,13 +1,14 @@
 name: BlinQ slovenské hranice na esá (PulseScore)
 # External cron owns the time: 04:50 Bratislava before the morning model, optionally once more
-# during the day. One paid key, PULSE_PRO: 30,000 calls a month, one a minute per bookmaker. No CDB, no publication.
+# during the day with book=first. One key, PULSE_PRO: 500 calls a month, one a minute per bookmaker. No CDB, no publication.
+# A full read takes 5 to 11 calls (at most 15 without retries), a first-page read 3; 12 are kept for every coming morning.
 on:
   workflow_dispatch:
     inputs:
       book:
-        description: Bookmaker (all = morning full read when free-key mode is enabled)
+        description: all = full morning read, first = only the first page of every bookmaker, one bookmaker needs the free-key mode
         type: choice
-        options: [all, tipsport, fortuna-sk, nike-sk]
+        options: [all, first, tipsport, fortuna-sk, nike-sk]
         default: all
 permissions:
   contents: read

@@ -181,7 +181,8 @@ def test_admin_shows_the_monthly_count_until_the_next_month(table):
         return next(row for row in q.report(at)["pools"] if row["id"] == "pulse")
 
     later = card(now + timedelta(hours=10))
-    assert (later["plan"], later["used"], later["left"], later["state"]) == (30000, 18, 29982, "Posledné meranie")
+    assert (later["plan"], later["used"], later["left"], later["state"]) == (500, 18, 482, "Posledné meranie")
+    assert "500 volaní" in later["policy"] and "30 000" not in later["policy"]
     assert later["reset"] == later["period"]["end"] == "2027-01-01T00:00:00+00:00"
     assert card(datetime(2027, 1, 1, tzinfo=timezone.utc))["state"].startswith("Pred obnovou")
     broken = sk.quota_sample({**result, "books": {"nike-sk": {"status": "HTTP_401"}}}, now)

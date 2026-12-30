@@ -327,7 +327,7 @@ def report(now):
             end = datetime.fromisoformat(guard["next_reset_utc"])
             default = dict(EMPTY, kind="daily", zone="UTC", time=end.strftime("%H:%M"))
         if pool == "pulse":  # fixed paid plan, calendar month
-            plan, default = 30_000, dict(EMPTY, kind="monthly", day=1, time="00:00", zone="UTC")
+            plan, default = 500, dict(EMPTY, kind="monthly", day=1, time="00:00", zone="UTC")
         elif pool in PULSE_FREE_POOLS:
             plan, default = 500, dict(EMPTY, kind="monthly", day=1, time="00:00", zone="UTC")
         c = json.loads(row["config"]) if row else default
@@ -386,8 +386,8 @@ def report(now):
             if reset and now >= reset:
                 left = used = None
         elif pool == "pulse":
-            policy = ("Jeden platený kľúč pre všetky stávkové, spoločný so stolným tenisom · 30 000 volaní mesačne · "
-                      "jedno za minútu na stávkovú · tu je len čerpanie tenisu, počíta ho BlinQ")
+            policy = ("Jeden kľúč pre všetky stávkové, len pre tenis · 500 volaní za mesiac UTC · "
+                      "jedno za minútu na stávkovú · čerpanie počíta BlinQ")
         elif pool in PULSE_FREE_POOLS:
             policy = "Počítadlo BlinQ · rezervované volania · 500 za mesiac UTC · bez prelievania medzi kľúčmi"
             if reset and now >= reset:
