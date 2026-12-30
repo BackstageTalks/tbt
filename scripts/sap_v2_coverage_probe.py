@@ -110,7 +110,7 @@ def status_quota(payload, now):
         raise Stop("status_reset_unsafe")
     return remaining, reset
 
-def header_quota(headers, previous, reset):
+def header_quota(headers, previous, reset, first=False):
     vals = [headers.get("x-ratelimit-" + field) for field in ("limit", "remaining", "reset")]
     if not all(isinstance(v, str) for v in vals):
         raise Stop("quota_headers_missing")
@@ -118,7 +118,8 @@ def header_quota(headers, previous, reset):
     if limit != "100" or not re.fullmatch(r"[0-9]{1,3}", left):
         raise Stop("quota_headers_invalid")
     remaining = int(left)
-    if remaining != previous - 1 or utc_time(reset_value) != reset:
+    # The status call may be counted only after it reported the balance.
+    if previous - remaining not in ((1, 2) if first else (1,)) or utc_time(reset_value) != reset:
         raise Stop("quota_delta_mismatch")
     return remaining
 
@@ -303,7 +304,7 @@ def run(env=None, request=fetch, now=None):
             report["data_attempts"] += 1
             report["http_attempts"] += 1
             payload, headers = request(key, f"/{sport}/api/schedule/{day}?timezoneName=UTC")
-            remaining_new = header_quota(headers, remaining, reset)
+            remaining_new = header_quota(headers, remaining, reset, first=report["data_attempts"] == 1)
             report["receipts"].append({"sport": sport, "utc_date": day,
                                         "remaining": remaining_new, "observed_delta": remaining - remaining_new})
             remaining = remaining_new

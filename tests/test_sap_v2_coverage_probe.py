@@ -119,11 +119,17 @@ class TestProbe(unittest.TestCase):
         self.assertEqual((rc, len(client.calls), report["reason"]), (1, 2, "quota_headers_missing"))
 
     def test_quota_header_delta_and_reset_no_retry(self):
-        for hdr in (headers(50), headers(48), {**headers(49), "x-ratelimit-reset":"2027-01-01T00:00:00Z"}):
+        for hdr in (headers(50), headers(47), {**headers(49), "x-ratelimit-reset":"2027-01-01T00:00:00Z"}):
             with self.subTest(hdr=hdr):
                 client = Client(fail_at=1, failure=hdr)
                 rc, report = self.invoke(client)
                 self.assertEqual((rc, len(client.calls), report["reason"]), (1, 2, "quota_delta_mismatch"))
+
+    def test_status_call_may_be_counted_late_but_only_once(self):
+        reset = probe.utc_time(headers(48)["x-ratelimit-reset"])
+        self.assertEqual(probe.header_quota(headers(48), 50, reset, first=True), 48)
+        with self.assertRaises(probe.Stop):
+            probe.header_quota(headers(48), 50, reset)
 
     def test_unknown_shape_stops_after_receipt(self):
         rc, report = self.invoke(Client(malformed={"wrong": []}))

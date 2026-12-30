@@ -262,7 +262,7 @@ def run(env=None, request=fetch, now=None):
             report["data_attempts"] += 1
             report["http_attempts"] += 1
             payload, hdr = request(key, path, frozenset(allowed_points))
-            left = base.header_quota(hdr, remaining, reset)
+            left = base.header_quota(hdr, remaining, reset, first=report["data_attempts"] == 1)
             report["receipts"].append({"sport": sport, "kind": kind, "remaining": left, "observed_delta": remaining-left})
             remaining = left
             return payload
