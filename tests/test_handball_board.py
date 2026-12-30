@@ -67,8 +67,15 @@ def test_results_keep_open_picks_from_limited_levels():
     assert [hb.history_hours(config, p, 72) for p in ("pro", "elite", "admin")] == [24, 72, 72]
 
 
+def test_optional_bookmaker():
+    for book in ("Niké SK", "Fortuna SK", "Tipsport"):
+        good = board()
+        good["cards"]["winner"]["2027-02-10"][0]["book"] = book
+        assert hb.offer_view(hb.validate(good, NOW), dict.fromkeys(hb.PICKS, "all"), NOW)["cards"]["winner"]["items"][0]["book"] == book
+
+
 @pytest.mark.parametrize("change", [
-    {"rank": 2}, {"side": 2}, {"side": True}, {"price": 1}, {"probability": 1.2}, {"probability": float("nan")}, {"league": "HBL!"}, {"players": ["Kiel"]},
+    {"book": "Niké"}, {"book": None}, {"book": "Niké SK", "price": None}, {"rank": 2}, {"side": 2}, {"side": True}, {"price": 1}, {"probability": 1.2}, {"probability": float("nan")}, {"league": "HBL!"}, {"players": ["Kiel"]},
     {"score": [30]}, {"score": [30.5, 20]}, {"observed": (NOW + timedelta(hours=1)).isoformat()}, {"start": NOW.isoformat().replace("+00:00", "")}, {"line": 57.5}, {"tip": 1}])
 def test_invalid_row(change):
     bad = board()
