@@ -48,8 +48,8 @@ jobs:
           GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           BLINQ_QUOTA_SAMPLE: '1'
-          ASH: ${{ secrets.ASHATP || secrets.ASH }}
-          ASH_B: ${{ secrets.ASHWTA || secrets.ASH_B }}
+          ASH: ${{ secrets.ASHATP }}
+          ASH_B: ${{ secrets.ASHWTA }}
         run: |
           set -euo pipefail
           args=(--history .cache/tennis/cdb --two-keys)
