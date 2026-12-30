@@ -81,3 +81,11 @@ gh(){
         else:
             assert proc.returncode == 0 and len(calls) == 2
             assert "matchstat_mode=write -f matchstat_dry_run=123" in calls[1]
+
+
+def test_harvest_keys_only_where_the_shared_ledger_counts_them():
+    folder = Path(__file__).resolve().parents[1] / ".github/workflows"
+    users = {p.stem: p.read_text(encoding="utf8") for p in folder.glob("*.yml")
+             if "secrets.ASHATP" in p.read_text(encoding="utf8") or "secrets.ASHWTA" in p.read_text(encoding="utf8")}
+    assert set(users) == {"tennis-nightly", "tennis-manual", "apish-manual-collect"}
+    assert all("group: blinq-tennis-nightly" in text for text in users.values())

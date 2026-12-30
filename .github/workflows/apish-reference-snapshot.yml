@@ -42,7 +42,7 @@ jobs:
         run: python scripts/download_stable_cdb.py --repository BackstageTalks/tbt-data --out .cache/apish/cdb --report .cache/apish/source.json
       - name: Capture, validate and archive
         env:
-          APISH_KEY: ${{ secrets.ASHATP || secrets.ASH }}
+          APISH_KEY: ${{ secrets.ASH }}
           TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           TBT_DATA_REPOSITORY: BackstageTalks/tbt-data
