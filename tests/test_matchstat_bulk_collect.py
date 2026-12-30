@@ -309,7 +309,7 @@ def test_bounded_retry_and_reserve():
 
 def test_season_pinned_once_across_midnight():
     wf = pathlib.Path(".github/workflows/matchstat-daily.yml").read_text()
-    assert wf.count('season="$(TZ=Europe/Bratislava date +%Y)"') == 1
+    assert wf.count('local_day="$(TZ=Europe/Bratislava date +%F)"') == 1
     assert wf.count('year="$season"') == 2
 
 
