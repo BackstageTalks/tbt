@@ -4287,7 +4287,8 @@
   }
   function hbItems(){return hbView?hbOffer(hbView).items:[];}
   function hbPick(p){return p.card==='goals'?(p.side?lcopy('Under','Menej ako','Méně než'):lcopy('Over','Viac ako','Více než'))+' '+p.line:p.players[p.side];}
-  function hbPrice(p){return Number.isFinite(p.price)?p.price.toFixed(2):ttNoPrice(p);}
+  // The dot names the bookmaker, in the colours of tennis and TT. Older boards came without it.
+  function hbPrice(p){return Number.isFinite(p.price)?p.price.toFixed(2)+(Object.hasOwn(TT_BOOK_COLORS,p.book||'')?'<span class="sk-marks">'+ttDot(p.book)+'</span>':''):ttNoPrice(p);}
   // Regulation time only: a draw loses a winner prediction.
   function hbYieldPrice(p){
     // Published TOP and half-goal O/U rows already carry the verified contract.

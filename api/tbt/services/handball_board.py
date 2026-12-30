@@ -8,7 +8,7 @@ from math import isfinite
 import json
 import re
 
-from .tt_board import ISSUER, KEEP_DAYS, KPI_DAYS, MAX_DAILY, PLANS, betting_day, page_open, trusted_source
+from .tt_board import BOOKS, ISSUER, KEEP_DAYS, KPI_DAYS, MAX_DAILY, PLANS, betting_day, page_open, trusted_source
 
 AUDIENCE = "blinq-hbt-board-v1"
 PICKS = ("winner", "daily", "goals")     # surest winners, priced TOP, total goals
@@ -133,8 +133,10 @@ def _goals(value):
 
 def _validate_row(r, card, day, rank, stamp):
     need = {"start", "league", "players", "side", "probability", "price", "rank", "observed", "score"}
-    if not isinstance(r, dict) or set(r) - {"added", "excluded"} != need | ({"line"} if card == "goals" else set()):
+    if not isinstance(r, dict) or set(r) - {"added", "excluded", "book"} != need | ({"line"} if card == "goals" else set()):
         raise ValueError("fields")
+    if "book" in r and (r["book"] not in BOOKS or r["price"] is None):
+        raise ValueError("book")
     start, seen = datetime.fromisoformat(r["start"]), datetime.fromisoformat(r["observed"])
     if (start.tzinfo is None or seen.tzinfo is None or str(betting_day(start)) != day
             or not seen < start or seen > stamp or r["rank"] != rank

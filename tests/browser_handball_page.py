@@ -6,7 +6,7 @@ DATA = """() => {
   const day=countTest.bratislavaBettingDayKey(Date.now(),6),base=Date.parse(day+'T10:00:00Z');
   const row=(i,o={})=>({league:'de-hbl',players:['Füchse Berlin','SC Magdeburg '+i],side:0,rank:i+1,start:new Date(base+i*600000).toISOString(),
     observed:new Date(Date.now()-600000).toISOString(),price:1.4,probability:.78,score:null,...o});
-  const top=[row(0,{score:[31,25]}),row(1,{score:[28,28],league:'fr-starligue'}),row(2,{league:'dk-herreligaen',side:1,price:1.85,start:new Date(Date.now()+600000).toISOString()}),row(3,{added:true,league:'es-asobal'})];
+  const top=[row(0,{score:[31,25],book:'Niké SK'}),row(1,{score:[28,28],league:'fr-starligue'}),row(2,{league:'dk-herreligaen',side:1,price:1.85,book:'Tipsport',start:new Date(Date.now()+600000).toISOString()}),row(3,{added:true,book:'Fortuna SK',league:'es-asobal'})];
   const old=Array.from({length:60},(_,i)=>row(i,{players:['Starý '+i,'Súper'],...(i===59?{league:'pl-women'}:{}),score:i%5?[30,25]:[22,30],start:new Date(base-(3+i%20)*86400000).toISOString()}));
   const goals=[row(0,{line:57.5,side:1,price:1.9,score:[31,25]})];
   window.hbCalls=0;
@@ -73,6 +73,8 @@ def main():
             assert page.locator('#hbNavLink.active').count() == 1 and page.locator('#ttNavLink.active').count() == 0
             assert [page.locator('.tt-detail.is-' + k).count() for k in ('win', 'loss', 'pending')] == [1, 1, 2]  # a draw loses
             assert '1.85' in page.locator('[data-hb-rank="3"]').inner_text()
+            dots = page.locator('#dailyHubBody .tt-book-dot').evaluate_all('n=>n.map(x=>getComputedStyle(x).backgroundColor)')
+            assert dots == ['rgb(255, 146, 43)', 'rgb(69, 157, 255)', 'rgb(255, 218, 53)'], dots  # Niké, Tipsport, Fortuna; row 2 has no name
             kpi = page.locator('#dashboardKpis').inner_text()
             assert page.locator('#dashboardKpis .dashboard-kpi').count() == 4 and '79.0%' in kpi and '62' in kpi and ' – ' not in kpi, kpi
             shot('offer')
