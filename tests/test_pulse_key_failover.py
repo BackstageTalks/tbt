@@ -147,3 +147,41 @@ def test_first_page_read_keeps_fresh_rows_of_unseen_matches():
     state = store()
     assert run(state, get, pages_cap=1)["calls"] == 3 and month(state) == {"2026-12": 3}
     assert [item["event_id"] for item in state.data["offer"]["events"]] == ["later"]
+    # The bookmaker has no other page: the missing match was withdrawn.
+    state = store()
+    run(state, lambda *args: {**get(*args), "hasNextPage": False}, pages_cap=1)
+    assert state.data["offer"]["events"] == []
+
+
+def test_daytime_read_leaves_the_remaining_mornings_untouched():
+    def get(*args):
+        return {"events": [], "hasNextPage": True}
+
+    morning = sk.PAGES * len(sk.READ)
+    limit = sk.MONTH_PLAN - 8 * morning  # NOW is 23 December: eight mornings remain
+    state = Store(usage={sk.KEY: {"2026-12": limit - 3}})
+    assert run(state, get, pages_cap=1)["calls"] == 3
+    assert run(state, get, pages_cap=1) == {"status": "morning_reserved", "used_this_month": limit, "calls": 0}
+    assert run(state, get)["calls"] == morning  # the morning read itself is not held back
+
+    def refused(book, page, key):  # retries cannot eat the reserve either
+        raise HTTPError("", 429, "", {}, None)
+
+    state = Store(usage={sk.KEY: {"2026-12": limit - 4}})
+    assert run(state, refused, pages_cap=1)["calls"] == 4 and month(state) == {"2026-12": limit}
+
+
+def test_a_used_up_month_is_a_failed_run_and_a_skipped_daytime_read_a_warning(monkeypatch, capsys):
+    import tennis_state
+
+    used = {}
+    monkeypatch.setattr(tennis_state, "State", lambda name: Store(usage={sk.KEY: used}))
+    for name in ("RUNNER_TEMP", "GITHUB_STEP_SUMMARY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv(sk.KEY, "paid")
+    used[datetime.now(timezone.utc).strftime("%Y-%m")] = sk.MONTH_PLAN
+    with pytest.raises(SystemExit, match="calls of this month are used"):
+        sk.main()
+    monkeypatch.setattr(sk, "collect", lambda *a, **k: {"status": "morning_reserved", "used_this_month": 1, "calls": 0})
+    sk.main()
+    assert "::warning::" in capsys.readouterr().out

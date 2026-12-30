@@ -289,6 +289,12 @@ def collect(state, now, get=None, pause=None, key=None, clock=None, pages_cap=No
     month = utc.strftime("%Y-%m")
     before = usage(state.data, month)
     cap = max(0, min(MONTH_PLAN - before, 2 * depth * len(READ)))
+    if cap and depth < PAGES:
+        # The daytime read may only take what the remaining mornings of the month do not need.
+        mornings = ((utc.replace(day=28) + timedelta(days=4)).replace(day=1) - utc.replace(day=1)).days - utc.day
+        cap = min(cap, MONTH_PLAN - before - mornings * PAGES * len(READ))
+        if cap < len(READ):
+            return {"status": "morning_reserved", "used_this_month": before, "calls": 0}
     if not cap:
         return {"status": "plan_reserved", "used_this_month": before, "calls": 0}
 
@@ -371,11 +377,12 @@ def collect(state, now, get=None, pause=None, key=None, clock=None, pages_cap=No
         # A partial scan must not refresh (or claim to have read) unseen bookmakers.
         # Keep still-eligible lines from unseen books under their original row timestamps.
         observed = max([utc] + [captured for book_pages in pages.values() for _, captured in book_pages])
-        # A first-page read says nothing about the matches of the other pages, so they stay as well.
+        # A first-page read says nothing about the matches of the other pages, so they stay as well,
+        # unless the bookmaker said there is no other page: then a match that is missing was withdrawn.
         seen = {(book, str(event.get("eventId"))) for book in READ for events, _ in pages[book] for event in events}
         retained, pairs_kept = ([row for row in load_offer(state, observed, key) if row.get("book") in READ
                                  and (row["book"] not in refreshed
-                                      or depth < PAGES and (row["book"], str(row.get("event_id"))) not in seen)]
+                                      or depth < PAGES and status.get(row["book"]) == "page_cap" and (row["book"], str(row.get("event_id"))) not in seen)]
                                 for key in ("events", "doubles"))
         state.data["offer"] = {"captured_at": observed.isoformat(), "events": offer + retained,
                                "doubles": doubles + pairs_kept, "coverage": coverage}
@@ -772,6 +779,10 @@ def main():
             out.write("### Slovenské kurzy a hranice\n```json\n" + json.dumps(result, ensure_ascii=False, indent=1) + "\n```\n")
     if result["status"] == "unavailable" and not free.enabled():
         raise SystemExit("No Slovak bookmaker could be read")
+    if result["status"] == "morning_reserved":
+        print("::warning::Pulse: daytime read skipped, the rest of the month is kept for the mornings")
+    if result["status"] == "plan_reserved" and not free.enabled():
+        raise SystemExit(f"The {MONTH_PLAN} Pulse calls of this month are used, nothing was read")
 
 
 if __name__ == "__main__":
