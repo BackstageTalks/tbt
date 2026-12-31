@@ -548,6 +548,10 @@ def load_replay_inputs(args, columns):
                                  history, require_manifest=True),
     }
     years = json.loads((history / "history_manifest.json").read_text())["years"]
+    if "history-2027.parquet" not in names:
+        files = json.loads((history / bundle).read_text())["files"]
+        if "2027" in years or "history-2027.parquet" in files:
+            raise ValueError("2027 history advertised in manifest but not supplied")
     for path in args.canonical:
         year = path.stem.removeprefix("history-")
         expected = (years.get(year) or {}).get("sha256")

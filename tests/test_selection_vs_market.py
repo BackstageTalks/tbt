@@ -202,6 +202,20 @@ def test_cli_one_json_and_tamper_fails_closed(tmp_path,monkeypatch,capsys,real_p
     stdout = capsys.readouterr().out
     assert len(stdout.splitlines()) == 1 and "cli-private" not in stdout
     assert json.loads(stdout)["models"]["vfixture"]["variants"]["A"]["wins"] == len(histories)
+    if not real_parquet:
+        # The 2026-only run above succeeds when neither manifest advertises 2027.
+        missing = history / "history-2027.parquet"
+        for manifest in ("history", "bundle"):
+            advertised = {**years, "2027": {"sha256": "0"*64}}
+            hm.write_text(json.dumps({"years": advertised if manifest == "history" else years}))
+            paths = [canonical, hm]
+            if manifest == "bundle":
+                missing.write_bytes(b"advertised only")
+                paths.append(missing)
+            inventory(history, paths, "history-pin")
+            missing.unlink(missing_ok=True)
+            with pytest.raises(ValueError, match="2027 history advertised"):
+                svm.main()
     for year in years:
         bad = {**years, year: {"sha256": "0"*64}}
         hm.write_text(json.dumps({"years": bad}))
