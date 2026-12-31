@@ -73,3 +73,27 @@ def test_proof_delayed_visibility_only_one_create(tmp_path, monkeypatch):
     monkeypatch.setattr(proof, "run", corrupt)
     with pytest.raises(ValueError, match="bytes differ"):
         proof.verify("test", tmp_path)
+
+
+def test_summer_fixed_reset_and_protected_skip(monkeypatch):
+    end = datetime(2027, 7, 2, 1, tzinfo=timezone.utc)
+    assert [t.hour for _, w, t in health.slots(end, 24) if w == "api-yield-daily"] == [22]
+    steps = [
+        dict(name="Check provider window and morning publication", conclusion="success"),
+        dict(name="Report skipped collection", conclusion="success"),
+        dict(name="Collect and verify under the canonical writer lock", conclusion="skipped"),
+    ]
+    monkeypatch.setattr(health, "get", lambda *args: dict(jobs=[
+        dict(name="auto", conclusion="success", steps=steps)]))
+    run = dict(id=9, run_attempt=2)
+    assert health.protected_skip(run)
+    steps[-1]["conclusion"] = "success"
+    assert not health.protected_skip(run)
+    steps.clear()
+    assert not health.protected_skip(run)
+
+
+def test_live_dispatch_age_before_post():
+    script = Path(".github/workflows/live-radar.yml").read_text()
+    assert script.index("--jq .created_at") < script.index("age >= 285") < script.index("-X POST")
+    assert "age=$(( $(date -u +%s) - dispatched ))" in script

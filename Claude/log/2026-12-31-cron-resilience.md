@@ -10,3 +10,5 @@ Draft only. No merge, deploy, production dispatch, provider requests or CDB writ
 Windows Python 3.12 passed 224 focused tests including corrupted proof, delayed visibility, missing starts and budget stop. YAML and Bash parsed. Read-only smoke test found two cancelled LIVE runs and one missing clock. Hosted permissions not verified.
 
 Risk of alerts for delays above three minutes. Outages exceeding four hours may escape detection. Historical prices cannot be recreated and current partition hashes do not prove every prior field delta. Revert this PR to restore prior behavior.
+
+Review follow-up: classify only an explicit protected auto skip, track daily yield at fixed 22:20 UTC (observed 2026-12-30), reject expired LIVE scans using run creation time before each scan. Missing run metadata blocks scans. Offline scheduler and LIVE tests 18 passed. External summer configuration unverified. Revert follow-up commit to undo.

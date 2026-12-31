@@ -21,7 +21,7 @@ PLANS = [
     ("tbt", "live-radar", range(0, 60, 5), ALL),
     ("tbt", "account-inactivity", [30], [8]),
     ("tbt", "match-status", range(0, 60, 10), ALL),
-    ("tbt", "api-yield-daily", [20], [23]),
+    ("tbt", "api-yield-daily", [20], [22]),
     ("tbt", "cdb-fill", [5], range(12, 23)), ("tbt", "cdb-fill", [5], [1, 2, 3]),
     ("tbt", "intraday-refresh", [15], [8, 10, 12, 15, 18]),
     ("tbt", "matchstat-daily", [10], [9]), ("tbt", "morning-refresh", [15], [4]),
@@ -40,7 +40,8 @@ def slots(now, hours=4):
         slot = end - timedelta(minutes=i)
         local = slot.astimezone(SK)
         for repo, workflow, minutes, clocks in PLANS:
-            if local.hour in clocks and local.minute in minutes:
+            clock = slot if workflow == "api-yield-daily" else local
+            if clock.hour in clocks and clock.minute in minutes:
                 yield repo, workflow, slot
 
 
@@ -109,6 +110,17 @@ def asset(meta, name):
     return json.loads(raw)
 
 
+def protected_skip(run):
+    path = f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100"
+    jobs = get("tbt", path)["jobs"]
+    auto, = [j for j in jobs if j["name"] == "auto"]
+    steps = {step["name"]: step["conclusion"] for step in auto["steps"]}
+    return (auto["conclusion"] == "success"
+            and steps.get("Check provider window and morning publication") == "success"
+            and steps.get("Report skipped collection") == "success"
+            and steps.get("Collect and verify under the canonical writer lock") == "skipped")
+
+
 def proof(workflow, slot, run):
     suffix = f"{run['id']}-{run['run_attempt']}"
     if workflow == "odds-snapshot":
@@ -150,6 +162,8 @@ def audit(now, hours=4):
                 label += f" run {run['id']}"
             if state != "success":
                 errors.append(f"{label} {state}")
+            elif workflow == "cdb-fill" and protected_skip(run):
+                print(f"{label} protected skip, no collection")
             elif not proof(workflow, slot, run):
                 errors.append(f"{label} missing evidence")
         except Exception as exc:
