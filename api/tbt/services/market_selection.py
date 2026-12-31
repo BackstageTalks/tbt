@@ -1392,21 +1392,50 @@ def _fill_top_dynamic(
     return selected, added, applied
 
 
+def _local_offer_start(row: dict[str, Any]) -> datetime | None:
+    raw = row.get("scheduled_at") or row.get("start_at") or row.get("start_time") or row.get("date")
+    try:
+        starts_at = datetime.fromisoformat(str(raw or "").replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    if starts_at.tzinfo is None:
+        return None
+    return starts_at.astimezone(ZoneInfo("Europe/Bratislava"))
+
+
 def _belongs_to_public_offer_day(row: dict[str, Any], day: str) -> bool:
     """Match visible_feed's Bratislava calendar day and 06:00 opening boundary.
 
     Filter before section limits: tomorrow's highly ranked candidates must not
     consume today's TOP slots. Invalid/naive timestamps fail closed.
     """
-    raw = row.get("scheduled_at") or row.get("start_at") or row.get("start_time") or row.get("date")
-    try:
-        starts_at = datetime.fromisoformat(str(raw or "").replace("Z", "+00:00"))
-    except (TypeError, ValueError):
+    local = _local_offer_start(row)
+    if local is None:
         return False
-    if starts_at.tzinfo is None:
-        return False
-    local = starts_at.astimezone(ZoneInfo("Europe/Bratislava"))
     return local.date().isoformat() == day and local.hour >= 6
+
+
+def winner_input_audit(rows, day):
+    """Count ledger rows before card validation, without disclosing identities."""
+    counts = dict(invalid_row=0, doubles=0, invalid_start=0, other_date=0,
+                  before_open=0, eligible_with_odds=0, eligible_without_odds=0)
+    for row in rows:
+        if not isinstance(row, dict):
+            key = "invalid_row"
+        elif row.get("prediction_family") == "doubles":
+            key = "doubles"
+        elif day is not None and (start := _local_offer_start(row)) is None:
+            key = "invalid_start"
+        elif day is not None and start.date().isoformat() != day:
+            key = "other_date"
+        elif day is not None and start.hour < 6:
+            key = "before_open"
+        else:
+            bet = row.get("betting")
+            priced = isinstance(bet, dict) and bet.get("market") == "match_winner" and bet.get("odds")
+            key = "eligible_with_odds" if priced else "eligible_without_odds"
+        counts[key] += 1
+    return counts
 
 
 def select_market_sections(

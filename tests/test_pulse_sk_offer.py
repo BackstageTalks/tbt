@@ -288,7 +288,13 @@ def test_winner_price_fills_only_unpriced_matches_with_one_books_pair():
     assert not current_winner_prices({"top_daily_picks": [out]}, captured + timedelta(hours=9.5))
     for kept, day, now in (({**row, "betting": {"market": "match_winner", "odds": 1.9, "provider_id": 1}}, "2026-11-30", NOW),
                            (row, "2026-12-01", NOW), (row, None, NOW), (row, "2026-11-30", NOW + timedelta(days=1))):
-        assert sk.attach_winners([kept], books, day, now)[0] == [kept]
+        skips = {}
+        unchanged, result = sk.attach_winners([kept], books, day, now, skip_counts=skips)
+        assert unchanged == [kept]
+        assert result == {"matched_events": 1, "attached": 0}
+        expected = ("already_priced" if kept.get("betting", {}).get("odds")
+                    else "not_open" if now > NOW else "outside_offer_day")
+        assert skips == {expected: 1}
     assert offer(event(two_way(period="FIRST_SET"))) == [] == offer(event(two_way(), two_way()))
 
 
