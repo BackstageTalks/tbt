@@ -90,6 +90,11 @@ def team_cup_tour(*labels) -> str | None:
     return None
 
 
+def is_united_cup(*labels) -> bool:
+    """The mixed ATP/WTA team event has its own provider category, so its name does not say the tour."""
+    return bool(re.search(r"\bunited[\s_-]+cup\b", " ".join(str(x or "") for x in labels), re.I))
+
+
 def is_match_winner_offer_scope(tour: str, *, category_id=None, labels=()) -> bool:
     """Allow ATP/WTA 250+, ATP Challenger 50+, WTA 125, native ITF and team-cup singles.
 
@@ -116,7 +121,7 @@ def is_match_winner_offer_scope(tour: str, *, category_id=None, labels=()) -> bo
         return True
     if category in {72, 871, 213, 785}:
         return False
-    return team_cup_tour(label) == tour
+    return team_cup_tour(label) == tour or is_united_cup(label)
 
 
 _ITF_CATEGORY = {"atp": 785, "wta": 213}
@@ -162,7 +167,7 @@ def doubles_scope(tour, *, category_id=None, labels=()) -> str | None:
     bare = re.sub(r"\bdoubles?\b", " ", text, flags=re.I)
     if is_native_itf_singles_scope(tour, category_id=category_id, labels=(bare,)):
         return "shadow"
-    if team_cup_tour(text) is None and is_match_winner_offer_scope(tour, category_id=category_id, labels=(bare,)):
+    if team_cup_tour(text) is None and not is_united_cup(text) and is_match_winner_offer_scope(tour, category_id=category_id, labels=(bare,)):
         return "offer"
     return None
 

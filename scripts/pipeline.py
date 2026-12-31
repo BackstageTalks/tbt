@@ -2335,6 +2335,13 @@ def main():
     ace_df_settlement_stats_report = {}
     settlement_backfill_evidence, settlement_backfill_attempts = {}, None
     doubles_upcoming = []
+    # United Cup events do not name the tour; a player seen on one tour only proves it.
+    player_tours = {}
+    for match in matches:
+        for player_id in (match.player1_id, match.player2_id):
+            if player_tours.setdefault(str(player_id), match.tour) != match.tour:
+                player_tours[str(player_id)] = ""
+    provider.player_tours = {key: tour for key, tour in player_tours.items() if tour}
     try:
         if current_only:
             # Recovery refreshes keep canonical history read-only, but they still

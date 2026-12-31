@@ -56,6 +56,9 @@ def competition_group(row):
         return "BJK Cup"
     if "davis cup" in combined and tour == "ATP":
         return "Davis Cup"
+    # Tour-level singles with ranking points: judged as the ATP or WTA main tour.
+    if re.search(r"\bunited cup\b", combined.replace("-", " ")):
+        return tour if tour in {"ATP", "WTA"} else "unknown"
     # A generic WTA Challenger or an ATP fixture mislabelled WTA cannot
     # prove the specific WTA 125 grade. Fail closed on ambiguous tier identity.
     if re.search(r"wta[\s_-]*125", combined):
