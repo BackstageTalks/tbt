@@ -41,7 +41,9 @@ MISSING_PROBES = 2    # details for events absent from the bulk board (see detai
 PUT_ATTEMPTS = 6
 # One create-only PUT and its independent GET per attempt, plus usage
 # metadata, shard upload/readback and a spare request. Not a reservation.
-ARCHIVE_HEADROOM = 2 * PUT_ATTEMPTS + 4
+READBACK_DELAYS = (0, 1, 2, 4)
+CREATE_COST = 2 * PUT_ATTEMPTS + len(READBACK_DELAYS) - 1
+ARCHIVE_HEADROOM = CREATE_COST + 4
 DATA_REPOSITORY = "BackstageTalks/tbt-data"
 
 
@@ -671,7 +673,7 @@ def require_archive_capacity(*, before_reservation=False):
     except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError):
         raise RuntimeError("Private archive quota unavailable; no provider capture") from None
     # Allow for create/readback of the reservation plus offer metadata and downloads.
-    needed = ARCHIVE_HEADROOM + (2 * PUT_ATTEMPTS + 6 if before_reservation else 0)
+    needed = ARCHIVE_HEADROOM + (CREATE_COST + 6 if before_reservation else 0)
     if remaining < needed:
         raise RuntimeError(f"GitHub core remaining={remaining} reset_epoch={reset}; "
                            "insufficient private archive capacity")
@@ -693,12 +695,24 @@ def put_new(repo, path, data):
         # No "sha" in the body: GitHub itself refuses to replace an existing path.
         result = subprocess.run(["gh", "api", "--method", "PUT", endpoint, "--input", "-"],
                                 input=body, text=True, capture_output=True, timeout=40)
-        existing = remote_sha(repo, path)
         if not result.returncode:
-            if (json.loads(result.stdout)["content"]["sha"] != expected
-                    or existing.returncode or existing.stdout.strip() != expected):
-                raise RuntimeError("Private archive independent readback mismatch")
-            return True
+            if json.loads(result.stdout)["content"]["sha"] != expected:
+                raise RuntimeError("Private archive create SHA mismatch")
+            # A reservation is exclusive. Never repeat a successful PUT or
+            # resume another run's reservation, even when its bytes match.
+            for delay in READBACK_DELAYS:
+                if delay:
+                    time.sleep(delay)
+                try:
+                    existing = remote_sha(repo, path)
+                except subprocess.TimeoutExpired:
+                    continue
+                if not existing.returncode and existing.stdout.strip() == expected:
+                    return True
+                if existing.returncode and re.search(r"HTTP (401|403|429)\b", existing.stderr or ""):
+                    break
+            raise RuntimeError("Private archive independent readback mismatch")
+        existing = remote_sha(repo, path)
         # A confirmed immutable existing file prevents another paid attempt.
         if existing.returncode == 0 and existing.stdout.strip():
             return False
