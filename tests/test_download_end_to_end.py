@@ -95,7 +95,12 @@ def test_primary_provider_error_survives_final_checkpoint_failure(monkeypatch, t
     report = json.loads((tmp_path / "download_report.json").read_text())
     assert report["checkpoint_failed"] == 1
 
-def test_auto_publishes_once_and_verifies_independent_mock_release(monkeypatch, match_factory, tmp_path):
+@pytest.mark.parametrize("interrupt", [False, True, "write_error"])
+def test_auto_publishes_once_and_verifies_independent_mock_release(monkeypatch, match_factory, tmp_path, interrupt):
+    if interrupt:
+        import cdb_fill_priority as priority
+        monkeypatch.setenv("BLINQ_CDB_PRIORITY_GUARD", "1")
+        monkeypatch.setattr(priority, "defer", lambda collecting: True)
     import hashlib
     import shutil
     from pathlib import Path
@@ -132,6 +137,8 @@ def test_auto_publishes_once_and_verifies_independent_mock_release(monkeypatch, 
             uploaded.append([p.name for p in paths])
             for path in paths:
                 shutil.copyfile(path, remote / path.name)
+                if interrupt == "write_error" and len(uploaded) == 1:
+                    raise RuntimeError("interrupted publication")
             inventory = {p.name: {"sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
                          for p in remote.glob("*.parquet")}
             (remote / "_tbt_bundle_manifest.json").write_text(json.dumps({"files": inventory}))
@@ -166,9 +173,18 @@ def test_auto_publishes_once_and_verifies_independent_mock_release(monkeypatch, 
         monkeypatch.setattr("sys.argv", ["download", "--mode", "statistics", "--targeted-statistics",
                             "--publish", "--max-requests", "600", "--history-dir", str(local),
                             "--start", "2020-01-01", "--data-repository", "test/private"])
+        if interrupt == "write_error" and expected:
+            with pytest.raises(RuntimeError, match="interrupted publication"):
+                downloader.main()
+            assert not (local / "statistics_readback.json").exists()
+            assert not (remote / "_tbt_bundle_manifest.json").exists()
+            assert load_partitions(remote)[0].stats["p1_aces"] == 6
+            return
         downloader.main()
         report = json.loads((local / "download_report.json").read_bytes())
         assert report["reserved_calls"] == report["used_calls"] == expected
+        if interrupt and expected:
+            assert report["budget_stopped"] == 1
         monkeypatch.setattr("sys.argv", ["verify", "--data-repository", "test/private", "--history-dir", str(local)])
         monkeypatch.setattr(readback.subprocess, "run", gh_download)
         readback.main()

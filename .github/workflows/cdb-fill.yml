@@ -223,7 +223,14 @@ jobs:
           fi
           # Leave two hours of the runner's six-hour limit for collection and cleanup.
           if (( wait_seconds > 14400 )); then wait_seconds=14400; fi
-          python scripts/cdb_global_writer_lock.py acquire --wait-seconds "$wait_seconds"
+          # data.yml is higher priority, including during its advisory writer wait.
+          python scripts/cdb_fill_priority.py "$wait_seconds" || {
+            rc=$?
+            if [[ "$rc" != 75 ]]; then exit "$rc"; fi
+            echo "Auto fill deferred for prediction priority or writer availability." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          }
+          export BLINQ_CDB_PRIORITY_GUARD=1
           if (( $(date -u +%s) >= cutoff )); then
             echo "Collection window closed while waiting for the CDB lock." >> "$GITHUB_STEP_SUMMARY"
             exit 0
