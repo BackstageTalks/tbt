@@ -24,6 +24,7 @@ on:
         default: ''
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: lta-free-archive-isolated
   cancel-in-progress: false
@@ -45,6 +46,11 @@ jobs:
           python-version: "3.11"
           cache: pip
           cache-dependency-path: api/requirements-train.txt
+      - name: Verify first dispatch for this UTC month
+        id: dispatch_witness
+        env:
+          GH_TOKEN: "${{ github.token }}"
+        run: python -m scripts.lta_archive_gap_pilot --verify-dispatch
       - name: Offline synthetic checks
         run: |
           python -m pip install -r api/requirements-train.txt
@@ -68,6 +74,7 @@ jobs:
       - name: Bounded aggregate archive detail check
         env:
           LTA: "${{ secrets.LTA }}"
+          LTA_DISPATCH_MONTH: "${{ steps.dispatch_witness.outputs.month }}"
           LTA_GAP_ENABLED: "${{ vars.LTA_GAP_ENABLED }}"
           LTA_GAP_APPROVED_SHA: "${{ inputs.approved_sha }}"
           LTA_GAP_APPROVAL: "${{ inputs.approval }}"

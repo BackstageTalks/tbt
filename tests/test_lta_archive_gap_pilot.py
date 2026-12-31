@@ -1,4 +1,7 @@
 import unittest
+from unittest.mock import patch, mock_open
+import json
+from types import SimpleNamespace
 from datetime import datetime,date,timedelta,timezone
 from scripts import lta_archive_gap_pilot as p
 
@@ -14,7 +17,7 @@ def env(**kw):
     return {"GITHUB_REPOSITORY":"BackstageTalks/tbt","GITHUB_REF":"refs/heads/main",
             "GITHUB_EVENT_NAME":"workflow_dispatch","GITHUB_RUN_ATTEMPT":"1",
             "GITHUB_SHA":"a"*40,"LTA_GAP_APPROVED_SHA":"a"*40,"LTA_GAP_APPROVAL":p.APPROVAL,
-            "LTA_GAP_ENABLED":"on","LTA_FREE_NO_CONCURRENT_CONFIRMED":"true","LTA":"dummy",
+            "LTA_GAP_ENABLED":"on","LTA_FREE_NO_CONCURRENT_CONFIRMED":"true","LTA":"dummy","LTA_DISPATCH_MONTH":"2026-12",
             "LTA_MONTH_HISTORY_REMAINING":"20","LTA_MONTH_PROOF_UTC":NOW.isoformat(),**kw}
 
 def canonical(i,year,group,kind):
@@ -63,6 +66,31 @@ class Pilot(unittest.TestCase):
         for opts in ({"GITHUB_RUN_ATTEMPT":"2"},{"LTA_GAP_APPROVED_SHA":"b"*40},{"LTA_GAP_ENABLED":"off"},
                      {"LTA_FREE_NO_CONCURRENT_CONFIRMED":"false"},{"LTA":""}):
             with self.assertRaises(p.Stop): p.guard(env(**opts))
+    def test_one_dispatch_month(self):
+        e=env(GITHUB_RUN_ID="10"); a={"id":10,"run_number":4,"event":"workflow_dispatch",
+            "created_at":NOW.isoformat(),"head_sha":"a"*40,"head_branch":"main"}
+        self.assertEqual(p.dispatch_witness({"total_count":1,"workflow_runs":[a]},e,NOW),"2026-12")
+        later=dict(a,id=11,run_number=5)
+        self.assertEqual(p.dispatch_witness({"total_count":2,"workflow_runs":[a,later]},e,NOW),"2026-12")
+        with self.assertRaises(p.Stop):
+            p.dispatch_witness({"total_count":2,"workflow_runs":[a,later]},env(GITHUB_RUN_ID="11"),NOW)
+        with self.assertRaises(p.Stop):
+            p.dispatch_witness({"total_count":2,"workflow_runs":[a]},e,NOW)
+    def test_dispatch_step_output(self):
+        class Fixed(datetime):
+            @classmethod
+            def now(cls,*args,**kwargs): return NOW
+        e=env(GITHUB_RUN_ID="10",GITHUB_OUTPUT="dummy")
+        a={"id":10,"run_number":4,"event":"workflow_dispatch","created_at":NOW.isoformat(),
+           "head_sha":"a"*40,"head_branch":"main"}
+        out=mock_open()
+        with patch.object(p,"datetime",Fixed), patch.object(p.subprocess,"run",return_value=SimpleNamespace(stdout=json.dumps({"total_count":1,"workflow_runs":[a]}))) as cmd, patch.dict(p.os.environ,e,clear=True), patch("builtins.open",out):
+            self.assertEqual(p.verify_dispatch_main(),0)
+        out().write.assert_called_once_with("month=2026-12\n")
+        self.assertIn("event=workflow_dispatch",cmd.call_args.args[0])
+    def test_month_binding(self):
+        r=p.run([],env=env(LTA_DISPATCH_MONTH="2026-11"),request=lambda *a:self.fail("provider call"),clock=lambda:NOW,pause=lambda _:None)
+        self.assertEqual(r["reason"],"reset_unsafe")
     def test_context_uniqueness(self):
         c=canonical(1,2020,"ATP","gap");r=row(c,11)
         data={"data":[r],"meta":{"has_more":False,"count":1}}

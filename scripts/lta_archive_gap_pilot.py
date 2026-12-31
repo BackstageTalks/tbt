@@ -12,6 +12,7 @@ import math
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import time
 import unicodedata
@@ -257,7 +258,7 @@ def observed_side(s):
                 return {},True
             vals[k]=v
     # Each inequality is enforced whenever both operands are supplied.
-    for a,b in (("aces","serve_points"),("double_faults","serve_points"),
+    for a,b in (("aces","serve_points"),("double_faults","serve_points"),("bp_faced","serve_points"),
                 ("first_in","serve_points"),("first_won","first_in"),("bp_saved","bp_faced")):
         if a in vals and b in vals and vals[a]>vals[b]:
             return {},True
@@ -420,12 +421,69 @@ def guard(env):
             or env.get("GITHUB_REF")!="refs/heads/main" or env.get("GITHUB_EVENT_NAME")!="workflow_dispatch"
             or env.get("GITHUB_RUN_ATTEMPT")!="1" or not re.fullmatch(r"[a-f0-9]{40}",sha)
             or env.get("LTA_GAP_APPROVED_SHA")!=sha or env.get("LTA_GAP_APPROVAL")!=APPROVAL
-            or env.get("LTA_GAP_ENABLED")!="on" or env.get("LTA_FREE_NO_CONCURRENT_CONFIRMED")!="true"):
+            or env.get("LTA_GAP_ENABLED")!="on" or env.get("LTA_FREE_NO_CONCURRENT_CONFIRMED")!="true"
+            or not re.fullmatch(r"[0-9]{4}-[0-9]{2}",env.get("LTA_DISPATCH_MONTH",""))):
         raise Stop("not_approved_isolated_main")
     key=env.get("LTA","")
     if not key or key.strip()!=key or any(c in key for c in "\r\n"):
         raise Stop("missing_or_invalid_lta_secret")
     return key
+
+
+def dispatch_witness(payload, env, now):
+    """Read-only one-dispatch/month proof, including failed/cancelled runs.
+    Current run must be visible, exact, and earliest numbered this month.
+    GH workflow serialization keeps later queued runs from racing.
+    """
+    if (env.get("GITHUB_REPOSITORY") != "BackstageTalks/tbt"
+            or env.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
+            or env.get("GITHUB_REF") != "refs/heads/main" or env.get("GITHUB_RUN_ATTEMPT") != "1"):
+        raise Stop("dispatch_context_unverified")
+    rows=obj(payload).get("workflow_runs")
+    total=obj(payload).get("total_count")
+    if not isinstance(rows,list) or not count(total) or total != len(rows) or not 1<=total<=100:
+        raise Stop("dispatch_history_incomplete")
+    runid=env.get("GITHUB_RUN_ID","")
+    if not re.fullmatch(r"[1-9][0-9]*",runid):
+        raise Stop("dispatch_context_unverified")
+    month=now.strftime("%Y-%m")
+    verified=[]
+    for row in rows:
+        if (not isinstance(row,dict) or not positive(row.get("id")) or not positive(row.get("run_number"))
+                or row.get("event") != "workflow_dispatch"
+                or utc_stamp(row.get("created_at")).strftime("%Y-%m") != month):
+            raise Stop("dispatch_history_unverified")
+        verified.append(row)
+    if len({r["id"] for r in verified})!=total or len({r["run_number"] for r in verified})!=total:
+        raise Stop("dispatch_history_ambiguous")
+    current=[r for r in verified if str(r["id"])==runid]
+    if (len(current)!=1 or current[0].get("head_sha")!=env.get("GITHUB_SHA")
+            or current[0].get("head_branch")!="main"):
+        raise Stop("current_dispatch_unverified")
+    if any(r["run_number"]<current[0]["run_number"] for r in verified):
+        raise Stop("earlier_month_dispatch_consumed_scope")
+    return month
+
+
+def verify_dispatch_main():
+    try:
+        now=datetime.now(timezone.utc)
+        path="repos/BackstageTalks/tbt/actions/workflows/lta-free-archive-gap-pilot.yml/runs"
+        query=["gh","api","-X","GET",path,"-f","event=workflow_dispatch",
+               "-f","created=>="+now.strftime("%Y-%m")+"-01T00:00:00Z","-f","per_page=100"]
+        raw=subprocess.run(query, capture_output=True, check=True, timeout=30, text=True).stdout
+        m=dispatch_witness(json.loads(raw,object_pairs_hook=strict_json),os.environ,now)
+        # GitHub Actions step output only; no account or canonical data.
+        with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as f:
+            f.write("month="+m+"\n")
+        print("dispatch_witness=verified")
+        return 0
+    except Stop as exc:
+        print("dispatch_witness="+str(exc))
+        return 1
+    except Exception:
+        print("dispatch_witness=unavailable")
+        return 1
 
 
 def run(records,*,env=None,request=transport,clock=None,pause=time.sleep):
@@ -436,7 +494,7 @@ def run(records,*,env=None,request=transport,clock=None,pause=time.sleep):
     try:
         key=guard(env)
         now=clock()
-        if now.utcoffset()!=timedelta(0) or now.hour==23 and now.minute>=45:
+        if now.utcoffset()!=timedelta(0) or env.get("LTA_DISPATCH_MONTH")!=now.strftime("%Y-%m") or now.hour==23 and now.minute>=45:
             raise Stop("reset_unsafe")
         day=now.date()
         def checked_usage():
@@ -506,6 +564,8 @@ def run(records,*,env=None,request=transport,clock=None,pause=time.sleep):
 
 
 def main():
+    if sys.argv[1:]==["--verify-dispatch"]:
+        return verify_dispatch_main()
     parser=argparse.ArgumentParser()
     parser.add_argument("--history",required=True,type=Path)
     parser.add_argument("--snapshot-report",required=True,type=Path)
