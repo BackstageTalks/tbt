@@ -15,7 +15,7 @@ import random
 import re
 
 from replay_selection_reliability import (
-    anchors, canonical_index, dt, load_snapshots, prepare, sha, verify_pins,
+    anchors, canonical_index, dt, load_replay_inputs, prepare,
 )
 from tbt.services.top_policy import competition_group
 
@@ -272,28 +272,13 @@ def evaluate(snapshots, canonical):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--snapshots", nargs="+", type=Path, required=True)
-    parser.add_argument("--canonical", type=Path, required=True)
+    parser.add_argument("--canonical", nargs="+", type=Path, required=True)
     for name in ("prediction-before", "prediction-after", "history-before", "history-after"):
         parser.add_argument("--" + name, type=Path, required=True)
     args = parser.parse_args()
-    import pandas as pd
-    folder = args.snapshots[0].parent
-    if any(p.parent != folder for p in args.snapshots):
-        raise ValueError("snapshot files must share pinned directory")
-    verify_pins(args.prediction_before, args.prediction_after,
-                [p.name for p in args.snapshots] + ["_tbt_bundle_manifest.json"],
-                folder, require_manifest=True)
-    history = args.canonical.parent
-    verify_pins(args.history_before, args.history_after,
-                [args.canonical.name, "history_manifest.json", "_tbt_bundle_manifest.json"],
-                history, require_manifest=True)
-    expected = json.loads((history / "history_manifest.json").read_text())["years"]["2026"]["sha256"]
-    if not expected or sha(args.canonical) != expected:
-        raise ValueError("canonical year differs from history manifest SHA256")
     columns = ["match_id", "player1_id", "player2_id", "winner_id", "status", "scheduled_at",
                "tour", "tournament_level", "provider_context_json"]
-    canonical = pd.read_parquet(args.canonical, columns=columns).to_dict("records")
-    snapshots = load_snapshots(args.snapshots)
+    snapshots, canonical, _ = load_replay_inputs(args, columns)
     report = evaluate(snapshots, canonical)
     from selection_v2_shadow import evaluate as evaluate_frozen_v2
     report["selection_v2_shadow"] = evaluate_frozen_v2(snapshots, canonical)

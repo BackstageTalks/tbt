@@ -12,7 +12,7 @@ from collections import Counter, defaultdict
 import json
 from pathlib import Path
 
-from replay_selection_reliability import anchors, canonical_index, dt, load_snapshots, prepare, verify_pins
+from replay_selection_reliability import anchors, canonical_index, dt, load_replay_inputs, prepare
 from research.legacy_top_rank_v18 import (
     TOP_MIN_COUNT, TOP_TARGET_COUNT, TOP_MIN_PROBABILITY, TOP_MIN_ODDS,
     TOP_BACKUP_MIN_DATA_DEPTH, TOP_BACKUP_MIN_SURFACE_MATCHES,
@@ -183,20 +183,16 @@ def evaluate(snapshots, canonical):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--snapshots",nargs="+",type=Path,required=True)
-    parser.add_argument("--canonical",type=Path,required=True)
+    parser.add_argument("--canonical", nargs="+", type=Path,required=True)
     parser.add_argument("--prediction-before",type=Path,required=True)
     parser.add_argument("--prediction-after",type=Path,required=True)
     parser.add_argument("--history-before",type=Path,required=True)
     parser.add_argument("--history-after",type=Path,required=True)
     parser.add_argument("--out",type=Path,required=True)
     args=parser.parse_args()
-    import pandas as pd
-    snapshot_files=list(args.snapshots)
-    verify_pins(args.prediction_before,args.prediction_after,[p.name for p in snapshot_files],snapshot_files[0].parent,require_manifest=True)
-    verify_pins(args.history_before,args.history_after,[args.canonical.name],args.canonical.parent,require_manifest=True)
     columns=["match_id","player1_id","player2_id","winner_id","status","scheduled_at","tour","provider_context_json"]
-    canonical=pd.read_parquet(args.canonical,columns=columns).to_dict("records")
-    out=evaluate(load_snapshots(snapshot_files),canonical)
+    snapshots, canonical, _ = load_replay_inputs(args, columns)
+    out=evaluate(snapshots,canonical)
     args.out.parent.mkdir(parents=True,exist_ok=True)
     args.out.write_text(json.dumps(out,indent=2,allow_nan=False)+"\n",encoding="utf-8")
     print(json.dumps({"status":out["status"],"models":{

@@ -80,10 +80,10 @@ jobs:
           gh api "repos/$TBT_DATA_REPOSITORY/releases/tags/tbt-predictions-v1" > "$work/pred-before.json"
           gh api "repos/$TBT_DATA_REPOSITORY/releases/tags/tbt-data-v1" > "$work/history-before.json"
           gh release download tbt-predictions-v1 --repo "$TBT_DATA_REPOSITORY" \
-            --pattern 'selection_candidates_2026-1*.json.gz' \
+            --pattern 'selection_candidates_2026-*.json.gz' --pattern 'selection_candidates_2027-*.json.gz' \
             --pattern '_tbt_bundle_manifest.json' --dir "$work/pred"
           gh release download tbt-data-v1 --repo "$TBT_DATA_REPOSITORY" \
-            --pattern 'history-2026.parquet' \
+            --pattern 'history-2026.parquet' --pattern 'history-2027.parquet' \
             --pattern 'history_manifest.json' \
             --pattern '_tbt_bundle_manifest.json' --dir "$work/history"
           gh api "repos/$TBT_DATA_REPOSITORY/releases/tags/tbt-predictions-v1" > "$work/pred-after.json"
@@ -94,8 +94,8 @@ jobs:
           set -euo pipefail
           work=".cache/tbt/selection-replay"
           python scripts/replay_selection_reliability.py \
-            --snapshots "$work"/pred/selection_candidates_2026-1*.json.gz \
-            --canonical "$work/history/history-2026.parquet" \
+            --snapshots "$work"/pred/selection_candidates_202[67]-*.json.gz \
+            --canonical "$work"/history/history-202[67].parquet \
             --prediction-before "$work/pred-before.json" \
             --prediction-after "$work/pred-after.json" \
             --history-before "$work/history-before.json" \
@@ -109,8 +109,8 @@ jobs:
           set -euo pipefail
           work=".cache/tbt/selection-replay"
           python scripts/replay_top_ranked_morning.py \
-            --snapshots "$work"/pred/selection_candidates_2026-1*.json.gz \
-            --canonical "$work/history/history-2026.parquet" \
+            --snapshots "$work"/pred/selection_candidates_202[67]-*.json.gz \
+            --canonical "$work"/history/history-202[67].parquet \
             --prediction-before "$work/pred-before.json" \
             --prediction-after "$work/pred-after.json" \
             --history-before "$work/history-before.json" \
@@ -122,8 +122,8 @@ jobs:
           set -euo pipefail
           work=".cache/tbt/selection-replay"
           python scripts/research/selection_vs_market.py \
-            --snapshots "$work"/pred/selection_candidates_2026-1*.json.gz \
-            --canonical "$work/history/history-2026.parquet" \
+            --snapshots "$work"/pred/selection_candidates_202[67]-*.json.gz \
+            --canonical "$work"/history/history-202[67].parquet \
             --prediction-before "$work/pred-before.json" \
             --prediction-after "$work/pred-after.json" \
             --history-before "$work/history-before.json" \

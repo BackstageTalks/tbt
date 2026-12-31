@@ -81,8 +81,8 @@ def test_cohort_scope_and_permanent_quarantine():
     assert set(keys(match(2025,"wta","WTA 125",871),2023))=={"serve:wta125:2025","bp:wta125:2025"}
     assert set(keys(match(2024,"atp","Challenger",72),2023))=={"serve:challenger:2024","bp:challenger:2024"}
     assert set(keys(match(2026),2016)) == {"serve:atp:2026", "bp:atp:2026"}
-    assert list(keys(match(2027),2023)) == []
-    assert list(keys(match(2027,"wta","WTA 125",871),2023)) == []
+    assert list(keys(match(2027),2023,now=NOW)) == []
+    assert list(keys(match(2027,"wta","WTA 125",871),2023,now=NOW)) == []
     assert list(keys(match(2015),2023)) == []
     assert list(keys(match(2015,"atp","Challenger",72),2023)) == []
     assert list(keys(match(2020,"atp","ITF",785),2023))==[]
@@ -281,3 +281,27 @@ def test_break_point_cohorts_are_not_collected():
     counts = {"bp:atp:2026": 500, "serve:atp:2020": 3}
     assert choose(collectable(counts), {}, set(), NOW) == "serve:atp:2020"
     assert choose(collectable({"bp:atp:2026": 500}), {}, set(), NOW) is None
+
+
+@pytest.mark.parametrize("instant, expected", [
+    ("2026-12-31T23:59:00+00:00", None),
+    ("2027-01-01T00:01:00+00:00", 0),
+    ("2027-01-02T00:01:00+00:00", 1),
+])
+def test_utc_year_rollover(instant, expected, tmp_path, monkeypatch):
+    import historical_statistics_cohorts as cohorts
+    from tbt.data import history_snapshot
+
+    now = datetime.fromisoformat(instant)
+    row = match(2027)
+    row.scheduled_at = datetime(2027, 1, 1, tzinfo=UTC)
+    for year in (2026, 2027, 2028):
+        (tmp_path / f"history-{year}.parquet").touch()
+    monkeypatch.setattr(history_snapshot, "load_snapshot",
+                        lambda path: [row] if path.stem == "history-2027" else [])
+    monkeypatch.setattr(cohorts, "retry_due", lambda *a, **kw: True)
+    counts = cohorts.inventory(tmp_path, now, 2023)
+    assert counts["serve:atp:2026"] == 0
+    assert counts.get("serve:atp:2027") == expected
+    assert "serve:atp:2028" not in counts
+    assert ("serve:atp:2027" in keys(row, 2023, now=now)) == (expected is not None)
