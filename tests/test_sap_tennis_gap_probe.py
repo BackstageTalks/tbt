@@ -258,6 +258,90 @@ class GapPilot(unittest.TestCase):
         self.assertTrue(result["gate_for_followup_review"], result)
         self.assertEqual(len(calls), 24)
 
+    def _missing_sample(self, missing_ids, bad=False):
+        rows, events = [], []
+        for j, tour in enumerate(("ITF-M", "ITF-W", "ATP")):
+            for i in range(5):
+                m, e = example(100*j+i+1, tour, control=i >= 3)
+                rows.append(m)
+                events.append(e)
+        req, calls = fake_request({p.DAYS[0]: events})
+        def missing(key, route, permit):
+            data, headers = req(key, route, permit)
+            if route in {p.stats_path(i) for i in missing_ids}:
+                if bad == "delta":
+                    headers["x-ratelimit-remaining"] = "0"
+                elif bad:
+                    headers.pop("x-ratelimit-remaining")
+                return p.MISSING_STATS, headers
+            return data, headers
+        return run(rows, missing), calls
+
+    def test_missing_first_gap_continues_and_counts_rate(self):
+        result, calls = self._missing_sample({3})
+        self.assertEqual(result["outcome"], "COMPLETE_AGGREGATE_ONLY")
+        self.assertEqual(result["stats_attempts"], 15)
+        self.assertEqual(calls[4], p.stats_path(3))
+        c = result["cohorts"]["ITF-M"]["gap"]
+        self.assertEqual((c["attempted"], c["missing"], c["nonempty"]), (3, 1, 2))
+        self.assertAlmostEqual(c["missing_rate"], 1/3)
+        self.assertFalse(result["gate_for_followup_review"])
+
+    def test_missing_control_continues(self):
+        result, calls = self._missing_sample({5})
+        self.assertEqual(len(calls), 19)
+        c = result["cohorts"]["ITF-M"]["control"]
+        self.assertEqual((c["attempted"], c["missing"], c["nonempty"]), (2, 1, 1))
+        self.assertEqual(c["missing_rate"], 0.5)
+        self.assertFalse(result["gate_for_followup_review"])
+
+    def test_missing_stats_bad_headers_is_terminal(self):
+        result, calls = self._missing_sample({3}, bad=True)
+        self.assertEqual(result["reason"], "quota_headers_missing")
+        self.assertEqual(result["stats_attempts"], 1)
+        self.assertEqual(len(calls), 5)
+        self.assertEqual(result["cohorts"]["ITF-M"]["gap"]["missing"], 0)
+
+    def test_missing_stats_inconsistent_quota_is_terminal(self):
+        result, calls = self._missing_sample({3}, bad="delta")
+        self.assertEqual(result["reason"], "quota_delta_mismatch")
+        self.assertEqual(len(calls), 5)
+        self.assertEqual(result["cohorts"]["ITF-M"]["gap"]["missing"], 0)
+
+    def test_successful_null_response_is_not_http404(self):
+        m, e = example()
+        req, calls = fake_request({p.DAYS[0]: [e]})
+        def null_stats(key, route, permit):
+            data, headers = req(key, route, permit)
+            return (None if route == p.stats_path(1) else data), headers
+        result = run([m], null_stats)
+        self.assertEqual(result["reason"], "unexpected_response")
+        self.assertEqual(result["cohorts"]["ITF-M"]["gap"]["missing"], 0)
+
+    def test_http404_only_stats_route_and_headers_preserved(self):
+        from email.message import Message
+        from io import BytesIO
+        hdr = Message()
+        hdr["X-Ratelimit-Remaining"] = "94"
+        stats = p.stats_path(3)
+        schedule = p.schedule_path(p.DAYS[0], 1)
+        for route in (stats, schedule, p.STATUS):
+            with patch.object(p, "build_opener") as opener:
+                opener.return_value.open.side_effect = p.HTTPError(
+                    route, 404, "Not Found", hdr, BytesIO(b"not-json"))
+                if route == stats:
+                    self.assertEqual(p.fetch("fake", route, {route}),
+                                     (p.MISSING_STATS, {"x-ratelimit-remaining": "94"}))
+                else:
+                    with self.assertRaisesRegex(p.base.Stop, "http_404"):
+                        p.fetch("fake", route, {route})
+        for code in (401, 403, 429):
+            with patch.object(p, "build_opener") as opener:
+                opener.return_value.open.side_effect = p.HTTPError(
+                    stats, code, "denied", hdr, BytesIO(b""))
+                with self.assertRaisesRegex(p.base.Stop, f"http_{code}"):
+                    p.fetch("fake", stats, {stats})
+
     def test_reservation_existing_ref_is_terminal(self):
         class Completed:
             def __init__(self, value):

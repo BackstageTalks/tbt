@@ -22,6 +22,7 @@ from tbt.services.tiers import tier_of
 DAYS = ("2026-07-01", "2026-11-10", "2026-12-29")
 APPROVAL = "SAP TENNIS GAP 24"
 SPORT = "/tennis"
+MISSING_STATS = object()
 STATUS = SPORT + "/status"
 TOTAL_CAP, PAGE_CAP, DETAIL_CAP, DAILY_CAP = 24, 8, 15, 100
 REPOSITORY = "BackstageTalks/tbt-data"
@@ -301,7 +302,13 @@ def fetch(key, path, permitted):
             raise base.Stop("response_too_large")
         return json.loads(data, object_pairs_hook=unique_json), headers
     except HTTPError as exc:
-        # 404 consumes one possible request and is a reason to stop, not refill.
+        # A missing match-statistics resource is a metered observation, not
+        # a reason to abandon the sample. Never interpret its response body.
+        # All other routes/statuses remain terminal.
+        if exc.code == 404 and re.fullmatch(r"/tennis/api/match/[1-9][0-9]*/statistics", path):
+            headers = dict((k.lower(), v) for k, v in (exc.headers or {}).items())
+            exc.close()
+            return MISSING_STATS, headers
         raise base.Stop(f"http_{exc.code}" if exc.code in (401, 403, 404, 429) else "http_error") from None
     except (URLError, OSError, UnicodeError, ValueError):
         raise base.Stop("network_or_json_error") from None
@@ -409,7 +416,7 @@ def run(canonical, *, env=None, request=fetch, reserve=reserve_day, clock=None, 
         remaining, reset = quota(status, clock())
         report["remaining_reported"] = remaining
 
-        def get(path, kind):
+        def get(path, kind, cohort=None):
             nonlocal remaining
             # One request per seven seconds across the entire pilot.
             pause(7)
@@ -422,9 +429,13 @@ def run(canonical, *, env=None, request=fetch, reserve=reserve_day, clock=None, 
             permitted.add(path)
             report["attempts"] += 1
             report[kind + "_attempts"] += 1
+            if cohort is not None:
+                cohort["attempted"] = cohort.get("attempted", 0) + 1
             payload, headers = request(key, path, permitted)
             remaining = base.header_quota(headers, remaining, reset, first=report["attempts"] == 2)
             report["remaining_reported"] = remaining
+            if payload is MISSING_STATS and kind == "stats":
+                return MISSING_STATS
             if not isinstance(payload, dict) or payload.get("success") is False:
                 raise base.Stop("unexpected_response")
             return payload
@@ -450,8 +461,8 @@ def run(canonical, *, env=None, request=fetch, reserve=reserve_day, clock=None, 
         samples = sample(links)
         for group, kind, r, m, orient in samples:
             c = report["cohorts"].setdefault(group, {}).setdefault(kind, {})
-            result = analyse(get(stats_path(r["id"]), "stats"), r, m, orient)
-            c["attempted"] = c.get("attempted", 0) + 1
+            payload = get(stats_path(r["id"]), "stats", c)
+            result = {"missing": 1, "nonempty": 0} if payload is MISSING_STATS else analyse(payload, r, m, orient)
             for k, v in result.items():
                 c[k] = c.get(k, 0) + v
         all_counts = [c for groups in report["cohorts"].values() for c in groups.values()]
@@ -472,6 +483,14 @@ def run(canonical, *, env=None, request=fetch, reserve=reserve_day, clock=None, 
         report["outcome"], report["reason"] = "STOPPED", str(exc)
     except Exception:
         report["outcome"], report["reason"] = "STOPPED", "unexpected_internal_error"
+    # Rates include actual attempted requests; an unverified response never
+    # qualifies as missing or nonempty. Preserve partial evidence on STOP.
+    for groups in report["cohorts"].values():
+        for c in groups.values():
+            attempted = c.get("attempted", 0)
+            for k in ("missing", "nonempty"):
+                c.setdefault(k, 0)
+                c[k + "_rate"] = c[k] / attempted if attempted else 0
     return report
 
 
