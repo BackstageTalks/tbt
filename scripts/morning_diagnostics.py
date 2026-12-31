@@ -93,7 +93,7 @@ def locks_band(value):
         return "missing_price"
     if price < 1.20:
         return "below_floor"
-    return "current" if price <= 1.49 else "above_ceiling"
+    return "current" if price < 1.50 else "above_ceiling"
 
 
 def report(snapshots, outcomes, first, last):

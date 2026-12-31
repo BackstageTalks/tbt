@@ -70,7 +70,7 @@ def test_readback_not_echo_or_other_attempt():
 def test_candidate_freeze_uses_only_strict_prime(monkeypatch):
     import morning_diagnostics as diag
     from tbt.services.market_blend import blend
-    row = dict(selected_section="prime", betting={"fair_implied_probability": .7, "odds": 1.20})
+    row = dict(selected_section="prime", betting={"fair_implied_probability": .7, "odds": 1.495})
     monkeypatch.setattr(diag.waves, "restore", lambda raw, at, day: raw)
     monkeypatch.setattr(diag.waves, "model_for", lambda row: .8)
     monkeypatch.setattr(diag, "provenance", lambda row, at: "single")
@@ -123,5 +123,5 @@ def test_current_locks_release_and_boundaries():
         assert model_release(release + "-v201-20261223T014825921034Z") == release
         assert model_release(release) == release
     assert model_release("v7.2.3-unverified") == "other"
-    assert [locks_band(x) for x in (None, 1.19, 1.20, 1.49, 1.50)] == [
-        "missing_price", "below_floor", "current", "current", "above_ceiling"]
+    assert [locks_band(x) for x in (None, 1.19, 1.20, 1.49, 1.495, 1.50)] == [
+        "missing_price", "below_floor", "current", "current", "current", "above_ceiling"]
