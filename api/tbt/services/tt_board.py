@@ -9,7 +9,7 @@ TZ = ZoneInfo("Europe/Bratislava")
 ISSUER = "https://token.actions.githubusercontent.com"
 AUDIENCE = "blinq-tt-board-v1"
 BOOKS = ("Niké SK","Fortuna SK","Tipsport SK","Tipsport")
-LEAGUES = ("Czech Liga Pro","TT Cup")  # a row without a league is TT Elite Series
+LEAGUES = ("Czech Liga Pro","TT Cup","Setka Cup")  # a row without a league is TT Elite Series
 MAX_DAILY = 100  # safety bound; TTBT publishes every match that passes its filters
 
 
