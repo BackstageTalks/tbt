@@ -798,3 +798,12 @@ body#blinqPremium .blinq-app-scan{display:flex;align-items:center;gap:14px}
 body#blinqPremium .blinq-app-scan img{flex:none;border-radius:9px}
 body#blinqPremium .blinq-app-scan strong{display:block;color:#f2fffb;font-size:14px}
 body#blinqPremium .blinq-app-scan span{display:block;margin-top:4px;color:#8ff0c8;overflow-wrap:anywhere}
+/* Telegram panel: text sizes chosen in Admin, at most 24px on phones. This sheet is loaded for every member. */
+html body#blinqPremium#blinqPremium #telegramGroupsPanel#telegramGroupsPanel#telegramGroupsPanel.has-tg-eyebrow-size .tg-panel-head small{font-size:var(--tg-eyebrow-size)!important;line-height:1.3!important;overflow-wrap:anywhere!important}
+html body#blinqPremium#blinqPremium #telegramGroupsPanel#telegramGroupsPanel#telegramGroupsPanel.has-tg-title-size .tg-panel-head h2{font-size:var(--tg-title-size)!important;line-height:1.3!important;overflow-wrap:anywhere!important}
+html body#blinqPremium#blinqPremium #telegramGroupsPanel#telegramGroupsPanel#telegramGroupsPanel.has-tg-description-size .tg-panel-head p{font-size:var(--tg-description-size)!important;line-height:1.3!important;overflow-wrap:anywhere!important}
+@media(max-width:600px){
+html body#blinqPremium#blinqPremium #telegramGroupsPanel#telegramGroupsPanel#telegramGroupsPanel.has-tg-eyebrow-size .tg-panel-head small{font-size:min(var(--tg-eyebrow-size),24px)!important}
+html body#blinqPremium#blinqPremium #telegramGroupsPanel#telegramGroupsPanel#telegramGroupsPanel.has-tg-title-size .tg-panel-head h2{font-size:min(var(--tg-title-size),24px)!important}
+html body#blinqPremium#blinqPremium #telegramGroupsPanel#telegramGroupsPanel#telegramGroupsPanel.has-tg-description-size .tg-panel-head p{font-size:min(var(--tg-description-size),24px)!important}
+}
