@@ -365,9 +365,17 @@ class ArchiveBudgetTest(unittest.TestCase):
                 with self.assertRaises(RuntimeError) as err:
                     s.require_archive_capacity()
                 self.assertNotIn("fixture", str(err.exception))
-            run.side_effect = s.subprocess.TimeoutExpired("fixture", 10)
+            transient = s.subprocess.TimeoutExpired("fixture", 10)
+            run.return_value.stdout = core(34)
+            run.side_effect = [transient, run.return_value]
+            with patch.object(s.time, "sleep") as pause:
+                s.require_archive_capacity()
+                pause.assert_called_once_with(2)
+            run.side_effect = transient
+            run.reset_mock()
             with self.assertRaisesRegex(RuntimeError, "quota unavailable"):
                 s.require_archive_capacity()
+            self.assertEqual(run.call_count, 2)
             del s.os.environ["GH_TOKEN"]
             run.reset_mock()
             with self.assertRaisesRegex(RuntimeError, "credential missing"):
