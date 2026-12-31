@@ -10,6 +10,7 @@ NOW = datetime(2026, 12, 31, 12, tzinfo=timezone.utc)
 RESET = NOW.replace(hour=0) + timedelta(days=1)
 ENV = {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REPOSITORY": "BackstageTalks/tbt",
        "GITHUB_REF": "refs/heads/main", "GITHUB_RUN_ATTEMPT": "1",
+       "GITHUB_SHA": "a" * 40, "SAP_GAP_APPROVED_SHA": "a" * 40,
        "SAP_GAP_ENABLED": "on", "SAP_GAP_APPROVAL": p.APPROVAL,
        "SAP_FREE_NO_TOPUP_CONFIRMED": "true", "SAP": "fake"}
 CORE = {"p1_aces": 1, "p2_aces": 2, "p1_double_faults": 2, "p2_double_faults": 1}
@@ -142,6 +143,19 @@ class GapPilot(unittest.TestCase):
                     {**ENV, "SAP_V6_PBP_PILOT_ENABLED": "on"},
                     {**ENV, "GITHUB_RUN_ATTEMPT": "2"}):
             self.assertEqual(run([], req, env=env)["attempts"], 0)
+        self.assertEqual(calls, [])
+
+    def test_stale_or_invalid_exact_sha_denied_before_reservation(self):
+        req, calls = fake_request({})
+        claimed = []
+        def reserve(now, env):
+            claimed.append(now)
+            return now.date().isoformat()
+        for env in ({**ENV, "SAP_GAP_APPROVED_SHA": "b" * 40},
+                    {**ENV, "SAP_GAP_APPROVED_SHA": ""},
+                    {**ENV, "GITHUB_SHA": "a", "SAP_GAP_APPROVED_SHA": "a"}):
+            self.assertEqual(run([], req, env=env, reserve=reserve)["attempts"], 0)
+        self.assertEqual(claimed, [])
         self.assertEqual(calls, [])
 
     def test_durable_reservation_failure_stops_before_transport(self):

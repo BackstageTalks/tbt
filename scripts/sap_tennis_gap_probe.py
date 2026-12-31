@@ -383,6 +383,9 @@ def run(canonical, *, env=None, request=fetch, reserve=reserve_day, clock=None, 
                 or env.get("GITHUB_RUN_ATTEMPT") != "1"
                 or env.get("SAP_GAP_ENABLED") != "on"
                 or env.get("SAP_GAP_APPROVAL") != APPROVAL
+                or not isinstance(env.get("GITHUB_SHA"), str)
+                or not re.fullmatch(r"[a-f0-9]{40}", env["GITHUB_SHA"])
+                or env.get("SAP_GAP_APPROVED_SHA") != env.get("GITHUB_SHA")
                 or env.get("SAP_FREE_NO_TOPUP_CONFIRMED") != "true"
                 or env.get("SAP_V2_PILOT_ENABLED") == "on"
                 or env.get("SAP_V6_PBP_PILOT_ENABLED") == "on"):

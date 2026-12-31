@@ -6,6 +6,10 @@ on:
         description: Type SAP TENNIS GAP 24 to confirm this exact fixed sample
         type: string
         required: true
+      approved_sha:
+        description: Exact approved 40-character main commit SHA for this pilot
+        type: string
+        required: true
       free_no_topup_confirmed:
         description: Confirm Free account, no paid balance or auto top-up, no concurrent spending
         type: boolean
@@ -18,7 +22,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   probe:
-    if: github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && vars.SAP_GAP_ENABLED == 'on' && vars.SAP_V2_PILOT_ENABLED != 'on' && vars.SAP_V6_PBP_PILOT_ENABLED != 'on' && inputs.approval == 'SAP TENNIS GAP 24' && inputs.free_no_topup_confirmed == true
+    if: github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && vars.SAP_GAP_ENABLED == 'on' && vars.SAP_V2_PILOT_ENABLED != 'on' && vars.SAP_V6_PBP_PILOT_ENABLED != 'on' && inputs.approval == 'SAP TENNIS GAP 24' && inputs.approved_sha == github.sha && inputs.free_no_topup_confirmed == true
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -70,6 +74,7 @@ jobs:
           SAP_GAP_ENABLED: "${{ vars.SAP_GAP_ENABLED }}"
           SAP_V2_PILOT_ENABLED: "${{ vars.SAP_V2_PILOT_ENABLED }}"
           SAP_V6_PBP_PILOT_ENABLED: "${{ vars.SAP_V6_PBP_PILOT_ENABLED }}"
+          SAP_GAP_APPROVED_SHA: "${{ inputs.approved_sha }}"
           SAP_GAP_APPROVAL: "${{ inputs.approval }}"
           SAP_FREE_NO_TOPUP_CONFIRMED: "${{ inputs.free_no_topup_confirmed }}"
         run: |
