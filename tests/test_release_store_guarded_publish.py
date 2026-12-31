@@ -525,3 +525,95 @@ def test_prediction_stage_explicit_denial_never_accepts_even_existing_exact_cand
     assert remote[uploads[0]]["body"] == path.read_bytes()
     assert remote[path.name] == old
     assert not actions
+
+
+def test_cdb_ambiguous_patch_reconciles_exact_remote_identity(monkeypatch, tmp_path):
+    import release_store
+    store, _ = make_store(tmp_path)
+    calls = []
+
+    def lost_response(*args):
+        calls.append(args)
+        raise RuntimeError("GitHub CLI operation failed: unexpected end of JSON input")
+
+    monkeypatch.setattr(release_store, "gh", lost_response)
+    store._release_asset_inventory = lambda: {
+        "backup": {"id": 101, "state": "uploaded", "size": 4,
+                   "digest": "sha256:" + "a" * 64}
+    }
+    assert ReleaseStore._asset_api(store, "PATCH", 101, name="backup") == ""
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("actual_id", (101, 102))
+def test_cdb_ambiguous_patch_does_not_repeat_unverified_write(monkeypatch, tmp_path, actual_id):
+    import release_store
+    store, _ = make_store(tmp_path)
+    calls = []
+
+    def lost_response(*args):
+        calls.append(args)
+        raise RuntimeError("GitHub CLI operation failed: unexpected end of JSON input")
+
+    monkeypatch.setattr(release_store, "gh", lost_response)
+    # Either the original still exists or another identity owns the new name.
+    target = "original" if actual_id == 101 else "backup"
+    store._release_asset_inventory = lambda: {
+        target: {"id": actual_id, "state": "uploaded", "size": 4,
+                 "digest": "sha256:" + "a" * 64}
+    }
+    with pytest.raises(RuntimeError, match="unexpected end of JSON input"):
+        ReleaseStore._asset_api(store, "PATCH", 101, name="backup")
+    assert len(calls) == 1
+
+
+def test_cdb_empty_stale_journal_verified_without_canonical_mutations(tmp_path):
+    import json
+    store, remote = make_store(tmp_path, existing=("history_manifest.json", "history-2026.parquet"))
+    manifest = tmp_path / "_tbt_bundle_manifest.json"
+    manifest.write_text(json.dumps({"schema": 1, "files": {
+        name: {"sha256": asset["digest"][7:], "bytes": asset["size"]}
+        for name, asset in remote.items()}}))
+    journal = tmp_path / ("blinq-txn-" + "c" * 32 + ".json")
+    journal.write_text(json.dumps({"schema": 1, "created": [],
+                                  "target_bundle_sha256": "f" * 64}))
+    candidate = tmp_path / ("blinq-candidate-" + "c" * 32 + "-history_manifest.json")
+    candidate.write_bytes(b"staged old generation")
+    store.upload([manifest, journal, candidate])
+    baseline = {name: asset["id"] for name, asset in remote.items() if name != journal.name}
+    store._download_asset = lambda name: (store.directory / name).write_bytes(remote[name]["body"])
+
+    def readback(*, require_bundle_manifest=False):
+        assert require_bundle_manifest
+        for name in ("_tbt_bundle_manifest.json", "history_manifest.json", "history-2026.parquet"):
+            store._download_asset(name)
+
+    store.download = readback
+    store.prepare_canonical_history_write()
+    assert {name: asset["id"] for name, asset in remote.items()} == baseline
+    assert store.directory == tmp_path
+
+
+def test_cdb_pending_rollback_stops_new_checkpoint_before_mutation(tmp_path):
+    store, remote = make_store(tmp_path, existing=("blinq-rollback-" + "a" * 32 + "-history_manifest.json",))
+    baseline = dict(remote)
+    with pytest.raises(RuntimeError, match="pending rollback requires review"):
+        store.prepare_canonical_history_write()
+    assert remote == baseline
+
+
+def test_cdb_empty_journal_mismatched_canonical_readback_fails_closed(tmp_path):
+    import json
+    store, remote = make_store(tmp_path, existing=("history_manifest.json",))
+    manifest = tmp_path / "_tbt_bundle_manifest.json"
+    manifest.write_text(json.dumps({"schema": 1, "files": {
+        "history_manifest.json": {"sha256": "e" * 64, "bytes": remote["history_manifest.json"]["size"]}}}))
+    journal = tmp_path / ("blinq-txn-" + "d" * 32 + ".json")
+    journal.write_text(json.dumps({"schema": 1, "created": [], "target_bundle_sha256": "f" * 64}))
+    store.upload([manifest, journal])
+    baseline = dict(remote)
+    store._download_asset = lambda name: (store.directory / name).write_bytes(remote[name]["body"])
+    store.download = lambda **kwargs: store._download_asset("_tbt_bundle_manifest.json")
+    with pytest.raises(RuntimeError, match="journal bundle mismatch"):
+        store.prepare_canonical_history_write()
+    assert remote == baseline
