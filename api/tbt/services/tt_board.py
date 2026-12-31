@@ -9,6 +9,7 @@ TZ = ZoneInfo("Europe/Bratislava")
 ISSUER = "https://token.actions.githubusercontent.com"
 AUDIENCE = "blinq-tt-board-v1"
 BOOKS = ("Niké SK","Fortuna SK","Tipsport SK","Tipsport")
+LEAGUES = ("Czech Liga Pro","TT Cup")  # a row without a league is TT Elite Series
 MAX_DAILY = 100  # safety bound; TTBT publishes every match that passes its filters
 
 
@@ -265,9 +266,10 @@ def validate_day(board, now):
     if stamp.tzinfo is None or stamp > now or not isinstance(board["items"],list) or len(board["items"])>MAX_DAILY:
         raise ValueError("snapshot")
     for n,r in enumerate(board["items"],1):
-        if set(r)-{"excluded","books","added"}!={"start","players","side","probability","price","book","rank","observed","score"}:
+        if set(r)-{"excluded","books","added","league"}!={"start","players","side","probability","price","book","rank","observed","score"}:
             raise ValueError("fields")
         if (not valid_match(r,board["day"],n,stamp) or type(r.get("added",False)) is not bool
+                or "league" in r and r["league"] not in LEAGUES
                 or not isfinite(r["price"]) or r["price"]<1.4 or r["book"] not in BOOKS or not valid_books(r)):
             raise ValueError("row")
     return board
