@@ -998,77 +998,6 @@ class ReleaseStore:
                 "status": "committed_generation_verified",
                 "orphan_assets_cleaned": len(transient)}
 
-    def prepare_canonical_history_write(self):
-        """Reconcile only a harmless journal before opening another CDB write.
-
-        A failed checkpoint can leave a journal after its local rollback, then
-        finally attempt another checkpoint. Do not let unresolved transactions
-        overlap. The safe empty-journal case needs no canonical rename/delete.
-        Other recovery cases must follow separately reviewed recovery.
-        """
-        if self.repository != "BackstageTalks/tbt-data" or self.tag != "tbt-data-v1":
-            return
-        from cdb_global_writer_lock import verify
-        verify(self.repository, Path(".cdb-global-writer-lock.json"))
-        assets = self._release_asset_inventory()
-        pending = {name: asset for name, asset in assets.items()
-                   if name.startswith(("blinq-rollback-", "blinq-txn-"))}
-        if not pending:
-            return
-        if len(pending) != 1:
-            raise RuntimeError("CDB pending transactions require review before collection/write")
-        name, journal = next(iter(pending.items()))
-        if not re.fullmatch(r"blinq-txn-[0-9a-f]{32}\.json", name):
-            raise RuntimeError("CDB pending rollback requires review before collection/write")
-        # Never change the caller's local generation while reading the old journal.
-        original = self.directory
-        with tempfile.TemporaryDirectory() as directory:
-            try:
-                self.directory = Path(directory)
-                self._download_asset(name)
-                journal_path = self.directory / name
-                if not self._verified_asset({name: journal}, name, journal_path):
-                    raise RuntimeError("CDB pending journal checksum mismatch")
-                evidence = json.loads(journal_path.read_text(encoding="utf-8"))
-                if (not isinstance(evidence, dict) or evidence.get("schema") != 1
-                        or evidence.get("created") != []
-                        or not re.fullmatch(r"[0-9a-f]{64}", str(evidence.get("target_bundle_sha256", "")))):
-                    raise RuntimeError("CDB pending non-empty journal requires review")
-                # Independently download the current canonical files; never use
-                # the caller's local candidate or a stale checksum inventory.
-                self.download(require_bundle_manifest=True)
-                bundle = json.loads((self.directory / self.BUNDLE_MANIFEST).read_text(encoding="utf-8"))
-                files = bundle.get("files")
-                if not isinstance(files, dict) or not files:
-                    raise RuntimeError("CDB pending journal has no verified bundle")
-                # Check all covered release assets, including those not locally
-                # downloaded by the history reader, against the committed manifest.
-                for filename, meta in files.items():
-                    asset = assets.get(filename)
-                    if (not isinstance(meta, dict) or not asset
-                            or asset.get("digest") != "sha256:" + str(meta.get("sha256", ""))
-                            or type(meta.get("bytes")) is not int or asset.get("size") != meta["bytes"]):
-                        raise RuntimeError("CDB pending journal bundle mismatch")
-                # The manifest itself must be exactly the initial remote asset.
-                if not self._verified_asset(assets, self.BUNDLE_MANIFEST,
-                                            self.directory / self.BUNDLE_MANIFEST):
-                    raise RuntimeError("CDB pending journal bundle moved during verification")
-            finally:
-                self.directory = original
-        # Any change during readback vetoes cleanup. Only the exact empty journal
-        # is removed; staged candidates are retained, canonical assets untouched.
-        def signature(inventory):
-            return {n: (a.get("id"), a.get("digest"), a.get("size"), a.get("state"))
-                    for n, a in inventory.items()}
-        if signature(self._release_asset_inventory()) != signature(assets):
-            raise RuntimeError("CDB pending journal inventory changed during verification")
-        self._asset_api("DELETE", int(journal["id"]))
-        after = signature(self._release_asset_inventory())
-        expected = signature(assets)
-        del expected[name]
-        if after != expected:
-            raise RuntimeError("CDB pending journal cleanup could not be verified")
-
     def recover_interrupted_swaps(self):
         """Finish or roll back an interrupted bundle under the existing CDB lock.
 
@@ -1240,7 +1169,6 @@ class ReleaseStore:
                 verify(self.repository, Path(".cdb-global-writer-lock.json"))
         if self.repository == "BackstageTalks/tbt-data" and self.tag == "tbt-data-v1":
             assert_history_partition_bundle_atomic(files, removals)
-            self.prepare_canonical_history_write()
         previous = self._remote_bundle_files()
         if before_upload is not None:
             before_upload()

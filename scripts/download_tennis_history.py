@@ -827,9 +827,6 @@ def main():
     store = None
     if args.publish:
         store = ReleaseStore(args.data_repository, args.release_tag, directory)
-        # Resolve only a verified empty journal before provider requests; other
-        # pending canonical transactions stop without consuming provider budget.
-        store.prepare_canonical_history_write()
         if os.getenv("BLINQ_HISTORICAL_COHORT") and os.getenv("BLINQ_HOURLY_COLLECTION_PHASE") == "historical":
             # Reuse the same locked primary checkout; verify every local partition
             # against the current remote manifest before reusing its bytes.
