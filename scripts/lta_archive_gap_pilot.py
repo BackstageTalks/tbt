@@ -86,6 +86,17 @@ def norm(v):
     return " ".join(unicodedata.normalize("NFC", v).casefold().split()) if isinstance(v, str) else ""
 
 
+def fold_accents(v):
+    if not isinstance(v, str):
+        return ""
+    return "".join(ch for ch in unicodedata.normalize("NFD", v)
+                   if unicodedata.category(ch) != "Mn")
+
+
+def name_norm(v):
+    return norm(fold_accents(v))
+
+
 def exact_score(text, best):
     """Pure conventional completed singles sets; no retirements or match TB."""
     if type(best) is not int or best not in (3, 5) or not isinstance(text, str):
@@ -134,7 +145,7 @@ def canonical_record(m, tier, quarantined=False):
     group, level = archive_level(tier, tour)
     s = obj(m.stats)
     name = [m.player1_name, m.player2_name]
-    n = tuple(map(norm, name))
+    n = tuple(map(name_norm, name))
     ids = tuple(map(str, (m.player1_id,m.player2_id)))
     cid = str(m.match_id)
     winner = str(m.winner_id)
@@ -153,7 +164,7 @@ def canonical_record(m, tier, quarantined=False):
     best = m.best_of
     if type(best) is not int or best not in (3, 5):
         return None
-    surf, tournament, rd = norm(m.surface), norm(m.tournament), ROUNDS.get(norm(m.round_name))
+    surf, tournament, rd = norm(m.surface), name_norm(m.tournament), ROUNDS.get(norm(m.round_name))
     if surf not in SURFACES or not tournament or not rd or "doubles" in tournament:
         return None
     winner_side = ids.index(winner)
@@ -172,7 +183,7 @@ def canonical_record(m, tier, quarantined=False):
         return None
     return dict(id=cid, group=group, level=level, tour=tour, day=d, tournament=tournament,
                 surface=surf, round=rd, best=best, names=(n[winner_side],n[1-winner_side]),
-                query_name=name[winner_side], side=winner_side, score=score,
+                query_name=fold_accents(name[winner_side]), side=winner_side, score=score,
                 prior={k:s.get(k) for k in KEYS}, gaps=sum(s.get(k) is None for k in KEYS))
 
 
@@ -180,13 +191,13 @@ def archive_record(row):
     if not isinstance(row, dict):
         return None
     w,l = obj(row.get("winner")), obj(row.get("loser"))
-    names = (norm(w.get("name")),norm(l.get("name")))
+    names = (name_norm(w.get("name")),name_norm(l.get("name")))
     native = row.get("id")
     source = row.get("source_id")
     tour, level = row.get("tour"), row.get("level")
     best = row.get("best_of")
     score = exact_score(row.get("score"),best)
-    tournament,surface = norm(row.get("tournament")),norm(row.get("surface"))
+    tournament,surface = name_norm(row.get("tournament")),norm(row.get("surface"))
     rd = row.get("round")
     try:
         day = date.fromisoformat(row.get("event_date"))
@@ -205,13 +216,23 @@ def archive_record(row):
                 source_people=(w["player_id"],l["player_id"]))
 
 
-def same_context(a,c):
+def context_failures(a,c):
     if c["level"] is not None:
         level_ok = a["level"] == c["level"]
     else:
         # Never accept a futures code or Challenger in WTA group.
         level_ok = a["level"] in ("A","M","P","PM","P5","I")
-    return level_ok and all(a[k] == c[k] for k in ("tour","tournament","surface","round","best","names","score")) and 0 <= (c["day"]-a["day"]).days <= 14
+    failed = [k for k in ("tour","tournament","surface","round","best","names","score")
+              if a[k] != c[k]]
+    if not level_ok:
+        failed.append("level")
+    if not 0 <= (c["day"]-a["day"]).days <= 14:
+        failed.append("date")
+    return failed
+
+
+def same_context(a,c):
+    return not context_failures(a,c)
 
 
 def select_targets(records):
@@ -222,7 +243,7 @@ def select_targets(records):
     for year,group,kind in PLAN:
         candidates=[r for r in records if r["day"].year==year and r["group"]==group
                     and ids[r["id"]]==1 and r["id"] not in seen
-                    and (0 < r["gaps"] < len(KEYS) if kind=="gap" else r["gaps"]==0)]
+                    and (0 < r["gaps"] <= len(KEYS)-4 if kind=="gap" else r["gaps"]==0)]
         candidates.sort(key=lambda r:(-r["gaps"],r["day"],r["id"]))
         found=candidates[0] if candidates else None
         if found:
@@ -231,14 +252,28 @@ def select_targets(records):
     return out
 
 
-def find_archive(payload, target, records):
+def find_archive(payload, target, records, diagnostics=None):
     rows = payload.get("data") if isinstance(payload,dict) else None
     meta = obj(obj(payload).get("meta"))
     if not isinstance(rows,list) or meta.get("has_more") is not False or meta.get("count") != len(rows):
         return None,"list_incomplete"
     raw_ids=Counter(r.get("id") for r in rows if isinstance(r,dict) and positive(r.get("id")))
     raw_sources=Counter(r.get("source_id") for r in rows if isinstance(r,dict) and isinstance(r.get("source_id"),str))
-    matches=[a for r in rows if (a:=archive_record(r)) and same_context(a,target)]
+    matches=[]
+    failures=Counter()
+    for r in rows:
+        a=archive_record(r)
+        if a is None:
+            failures["invalid_record"]+=1
+            continue
+        failed=context_failures(a,target)
+        if failed:
+            failures.update(failed)
+        else:
+            matches.append(a)
+    if diagnostics is not None and not matches:
+        diagnostics["list_rows"]=len(rows)
+        diagnostics["list_mismatch_counts"]=dict(failures)
     if len(matches)!=1:
         return None,"list_unmatched" if not matches else "archive_ambiguity"
     a=matches[0]
@@ -546,7 +581,7 @@ def run(records,*,env=None,request=transport,clock=None,pause=time.sleep):
             if c["level"] is not None:
                 params["level"]=c["level"]
             listing=get("/history/archive/matches",params)
-            a,reason=find_archive(listing,c,records)
+            a,reason=find_archive(listing,c,records,r)
             if a is None:
                 r[reason]=1
                 continue

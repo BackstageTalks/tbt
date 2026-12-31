@@ -26,6 +26,8 @@ def canonical(i,year,group,kind):
     old={k:None if kind=="gap" else 0 for k in p.KEYS}
     old["p1_aces"]=3
     old["p2_aces"]=1
+    old["p1_first_serve_win"]=0.75
+    old["p2_first_serve_win"]=0.67
     return dict(id=str(i),group=group,level=level,tour=tour,day=date(year,7,5),
                 tournament="sample",surface="clay",round="R32",best=3,
                 names=(f"winner {i}",f"loser {i}"),query_name=f"Winner {i}",side=0,
@@ -98,6 +100,37 @@ class Pilot(unittest.TestCase):
         self.assertEqual(p.find_archive(data,c,[c,dict(c,id="dup")])[1],"context_ambiguity")
         self.assertEqual(p.find_archive({"data":[r],"meta":{"has_more":True,"count":1}},c,[c])[1],"list_incomplete")
         self.assertIsNone(p.find_archive({"data":[dict(r,tournament="other")],"meta":{"has_more":False,"count":1}},c,[c])[0])
+    def test_target_requires_four_known_values(self):
+        c=canonical(1,2020,"ATP","gap")
+        bad=dict(c,id="bad",gaps=15,prior={k:None for k in p.KEYS})
+        self.assertEqual(p.select_targets([c,bad])[0][-1]["id"],c["id"])
+        self.assertIsNone(p.select_targets([bad])[0][-1])
+    def test_accent_fold_and_collision(self):
+        c=canonical(1,2020,"ATP","gap")
+        c["names"]=(p.name_norm("Tomáš Macháč"),p.name_norm("Jan Šimák"))
+        c["tournament"]=p.name_norm("Pražský turnaj")
+        r=row(c,11)
+        r["winner"]["name"]="Tomas Machac"
+        r["loser"]["name"]="Jan Simak"
+        r["tournament"]="Prazsky turnaj"
+        self.assertEqual(p.fold_accents("Tomáš Macháč"),"Tomas Machac")
+        data={"data":[r],"meta":{"has_more":False,"count":1}}
+        self.assertTrue(p.find_archive(data,c,[c])[0])
+        self.assertEqual(p.find_archive(data,c,[c,dict(c,id="duplicate")])[1],"context_ambiguity")
+        r2=dict(r,id=12,source_id="duplicate",winner=dict(r["winner"],name="Tomáš Macháč"))
+        self.assertEqual(p.find_archive({"data":[r,r2],"meta":{"has_more":False,"count":2}},c,[c])[1],"archive_ambiguity")
+    def test_unmatched_diagnostics_aggregate_only(self):
+        c=canonical(1,2020,"ATP","gap")
+        r=row(c,11)
+        changes=dict(r,tournament="Private tournament",round="QF",surface="Grass",
+                     score="6-2 6-2",event_date="2020-06-01",level="M",
+                     winner=dict(r["winner"],name="Private name"))
+        diagnostics={}
+        data={"data":[changes,{},dict(r,tournament="different")],"meta":{"has_more":False,"count":3}}
+        self.assertEqual(p.find_archive(data,c,[c],diagnostics)[1],"list_unmatched")
+        self.assertEqual(diagnostics,{"list_rows":3,"list_mismatch_counts":{
+            "tournament":2,"round":1,"surface":1,"score":1,"date":1,"level":1,"names":1,"invalid_record":1}})
+        self.assertNotIn("Private",json.dumps(diagnostics))
     def test_identity_conflict(self):
         c=canonical(1,2020,"ATP","gap");r=row(c,11);a=p.archive_record(r)
         self.assertEqual(p.compare(dict(r,id=12),a,c),{"detail_identity_held":1})
