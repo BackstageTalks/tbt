@@ -46,9 +46,11 @@ async function showPush(item) {
     return;
   }
   const items = [item, ...earlier];
-  await self.registration.showNotification(`BlinQ (${items.length})`, {
+  // A heading all of them share is said once; otherwise each line carries its own.
+  const shared = items.every(row => row.title === item.title);
+  await self.registration.showNotification(shared ? item.title : 'BlinQ', {
     ...options,
-    body: items.slice(0, 6).map(row => [row.title, row.body].filter(Boolean).join(': ')).join('\n'),
+    body: items.slice(0, 6).map(row => shared ? row.body : [row.title, row.body].filter(Boolean).join(' ')).join('\n'),
     tag: BUNDLE_TAG,
     renotify: true,
     data: {url: items.every(row => row.url === item.url) ? item.url : '/#predictions', type: item.type, items},
