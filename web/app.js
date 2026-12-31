@@ -3968,7 +3968,10 @@
   function ttOutcomeLabel(kind){
     return ({win:lcopy('WIN','VÝHRA','VÝHRA'),loss:lcopy('LOSS','PREHRA','PREHRA'),void:lcopy('VOID','VYRADENÉ','VYŘAZENO'),pending:'Detail'})[kind];
   }
-  function ttKey(p){return p.start+'|'+p.players.join('|');}
+  function ttKey(p){
+    const base=p.start+'|'+p.players.join('|');
+    return p.league==='Setka Cup'?base+'|setka-cup':base;
+  }
   const TT_LEAGUE_LOGOS=new Map([
     ['czech-liga-pro',{name:'Czech Liga Pro',file:'czech-liga-pro-v2.webp',code:'LP',country:'CZ',countryLabel:'CZE'}],
     ['setka-cup',{name:'Setka Cup',file:'setka-cup-v2.webp',code:'SC'}],

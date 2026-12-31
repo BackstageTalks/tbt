@@ -144,3 +144,13 @@ def test_setka_offer_results_and_added_notice():
     tt_board.validate_day(board, NOW)
     assert tt_board.results_view(board, NOW, 24, open_rows=False)["items"] == [pick]
     assert not tt_push.due(board, NOW)
+
+
+def test_setka_is_separate_from_same_time_and_display_names():
+    table = Table()
+    previous = row("A", added=True, league="TT Cup")
+    new = dict(previous, league="Setka Cup")
+    sent, _ = run(table, [previous, new], [device()])
+    assert len(sent) == 2
+    assert len({body["tag"] for _, body, _ in sent}) == 2
+    assert not run(table, [previous, new], [device()])[0]

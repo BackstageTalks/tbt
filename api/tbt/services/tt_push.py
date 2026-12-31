@@ -65,7 +65,11 @@ def with_priced(table, board, now):
 
 
 def match_key(day, row):
-    return sha256("\0".join([day, row["start"], *row["players"]]).encode()).hexdigest()
+    # Keep every existing outbox key stable. Setka has no prior public notices.
+    parts = [day, row["start"], *row["players"]]
+    if row.get("league") == "Setka Cup":
+        parts.append(row["league"])
+    return sha256("\0".join(parts).encode()).hexdigest()
 
 
 def payload(day, row, sport=PARTITION):
