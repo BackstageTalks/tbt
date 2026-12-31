@@ -83,3 +83,20 @@ def test_running_writer_stops_and_does_not_resume(monkeypatch):
     for _ in range(2):
         with pytest.raises(priority.RequestBudgetExceeded, match="yielding"):
             guard.check()
+
+
+def test_deferred_fill_is_a_skipped_collection_not_a_missing_receipt():
+    from pathlib import Path
+    import yaml
+    steps = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/cdb-fill.yml").read_text(
+        encoding="utf-8"))["jobs"]["auto"]["steps"]
+    names = {s["name"]: s for s in steps if "name" in s}
+    admission = next(s for s in steps if s.get("id") == "admission")
+    skip = names["Report skipped collection"]
+    collect = names["Collect and verify under the canonical writer lock"]
+    assert steps.index(admission) < steps.index(skip) < steps.index(collect)
+    assert admission["run"].index("cdb_fill_priority.py") < admission["run"].index('echo "cutoff=')
+    assert "steps.admission.outputs.cutoff == ''" in skip["if"]
+    assert "steps.admission.outputs.cutoff != ''" in collect["if"]
+    assert collect["run"].index("cdb_global_writer_lock.py verify") < collect["run"].index("download_tennis_history.py")
+    assert "always()" in names["Release owned canonical writer lock"]["if"]

@@ -190,26 +190,18 @@ jobs:
           print("BLINQ_NIGHT_LAUNCH_DEADLINE_UTC="+deadline.isoformat())
           PY
           fi
-      - name: Report skipped collection
-        if: steps.plan.outputs.eligible != 'true'
-        run: |
-          echo '{"lane":"auto","status":"outside_window_or_morning_publication_unconfirmed","reserved_calls":0,"used_calls":0}' >> "$GITHUB_STEP_SUMMARY"
       - name: Install data dependencies
         if: steps.plan.outputs.eligible == 'true' && !inputs.dry_run
         run: python -m pip install -r api/requirements-train.txt
-      - name: Collect and verify under the canonical writer lock
-        id: collect
+      - name: Check priority and acquire the canonical writer lock
+        id: admission
         if: steps.plan.outputs.eligible == 'true' && !inputs.dry_run
         env:
-          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
           NIGHT_PUBLIC_GH_TOKEN: ${{ github.token }}
           NIGHT_PRIVATE_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
         run: |
           set -euo pipefail
           umask 077
-          echo "BLINQ_API_USAGE_SPOOL=$RUNNER_TEMP/auto-usage.sqlite" >> "$GITHUB_ENV"
-          export BLINQ_API_USAGE_SPOOL="$RUNNER_TEMP/auto-usage.sqlite"
-          export CDB_FILL_FEED="$RUNNER_TEMP/feed.json"
           python scripts/verify_primary_pilot_archive.py
           cutoff=$(date -d "$BLINQ_API_AUTOFILL_STOP_AT_UTC" +%s)
           if [[ -n "$NIGHT_FOLLOWUP_CLAIM" ]]; then
@@ -230,7 +222,32 @@ jobs:
             echo "Auto fill deferred for prediction priority or writer availability." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           }
+          # Publish admission only after both priority checks. Zero-call
+          # deferrals must be distinguishable from a missing write receipt.
+          if (( $(date -u +%s) + 15 < cutoff )); then
+            echo "cutoff=$cutoff" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Report skipped collection
+        if: steps.admission.outputs.cutoff == ''
+        run: |
+          echo '{"lane":"auto","status":"protected_skip","reserved_calls":0,"used_calls":0}' >> "$GITHUB_STEP_SUMMARY"
+      - name: Collect and verify under the canonical writer lock
+        id: collect
+        if: steps.admission.outputs.cutoff != '' && !inputs.dry_run
+        env:
+          ADMITTED_CUTOFF: ${{ steps.admission.outputs.cutoff }}
+          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+          NIGHT_PUBLIC_GH_TOKEN: ${{ github.token }}
+          NIGHT_PRIVATE_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          echo "BLINQ_API_USAGE_SPOOL=$RUNNER_TEMP/auto-usage.sqlite" >> "$GITHUB_ENV"
+          export BLINQ_API_USAGE_SPOOL="$RUNNER_TEMP/auto-usage.sqlite"
+          export CDB_FILL_FEED="$RUNNER_TEMP/feed.json"
           export BLINQ_CDB_PRIORITY_GUARD=1
+          cutoff="${ADMITTED_CUTOFF:?missing admission deadline}"
+          python scripts/cdb_global_writer_lock.py verify
           if (( $(date -u +%s) >= cutoff )); then
             echo "Collection window closed while waiting for the CDB lock." >> "$GITHUB_STEP_SUMMARY"
             exit 0
