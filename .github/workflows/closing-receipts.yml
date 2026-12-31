@@ -38,5 +38,6 @@ jobs:
           printf 'GH_TOKEN=%s\n' "$APP_TOKEN" >> "$GITHUB_ENV"
       - name: Record private observations from existing sources
         env:
+          BLINQ_STRICT_PULSE_IDENTITY: ${{ vars.BLINQ_STRICT_PULSE_IDENTITY }}
           BLINQ_CLOSING_ARCHIVE_V2_ENABLED: ${{ vars.BLINQ_CLOSING_ARCHIVE_V2_ENABLED }}
         run: python scripts/closing_receipts.py

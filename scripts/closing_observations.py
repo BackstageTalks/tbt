@@ -1,6 +1,7 @@
 """Read-only, same-contract closing prices and separate no-margin movement."""
 from __future__ import annotations
 
+import os
 from collections import defaultdict
 from datetime import timedelta
 from statistics import median
@@ -74,6 +75,26 @@ def _chosen(pair, row, x, start):
     return pair if q["selection"] == side else pair[::-1]
 
 
+def strict_order(names, proof, row):
+    """Only frozen identities, never inferred aliases or prices."""
+    frozen = (proof or {}).get("players") or {}
+    native = _players(row)
+    ids = [str(p.get("id") or "").strip() for p in native]
+    if len(set(ids)) != 2 or not all(ids):
+        return None
+    own = []
+    for index, key in enumerate(("player1", "player2")):
+        player = frozen.get(key) or {}
+        name = player.get("name")
+        if (str(player.get("id") or "") != ids[index] or name != native[index].get("name")
+                or not isinstance(name, str) or not name.strip()):
+            return None
+        own.append(name)
+    if len(set(own)) != 2 or len(names) != 2 or set(names) != set(own):
+        return None
+    return {i: own.index(name) for i, name in enumerate(names)}
+
+
 def _book_contract(row, x, proof, pulse, start, issued):
     """A provider spelling can be bound only via the exact *issued* sample.
 
@@ -81,6 +102,7 @@ def _book_contract(row, x, proof, pulse, start, issued):
     won the selection. Older archives without individual capture clocks can
     still match exact names, but cannot establish a spelling change.
     """
+    strict = os.getenv("BLINQ_STRICT_PULSE_IDENTITY") == "true"
     base = contract(row, x, proof) if proof else None
     if not base:
         return None
@@ -99,7 +121,7 @@ def _book_contract(row, x, proof, pulse, start, issued):
                 ("bookmaker", "event_id", "market", "line"))):
             continue
         names = (q["home"], q["away"])
-        order = _order(names, row, start)
+        order = strict_order(names, proof, row) if strict else _order(names, row, start)
         if not order:
             return None
         by_native = names if order[0] == 0 else names[::-1]
@@ -116,6 +138,8 @@ def _book_contract(row, x, proof, pulse, start, issued):
         if [item["odds"] for item in pair if same_pulse_contract(updated, item)] != [x["odds"]]:
             return None
         linked.append(updated)
+    if strict:
+        return linked[0] if len(linked) == 1 else None
     return linked[0] if len(linked) == 1 else base if not linked else None
 
 

@@ -205,6 +205,7 @@ def collect(state, now, get, pause=time.sleep, clock=None, env=None):
         try:
             state.archive(f"pages/{now:%Y-%m-%d-%H%M%S}-pulse-sk",
                           {"schema": 1, "captured_at": observed.isoformat(),
+                           **sk.page_evidence(pages, coverage, env.get("TBT_PULSE_PAGE_EVIDENCE") == "true"),
                            "coverage": {book: report[book]["status"] for book in books},
                            "price": ["market", "period", "outcome", "line", "name", "odds"], "sections": markets})
         except Exception as error:

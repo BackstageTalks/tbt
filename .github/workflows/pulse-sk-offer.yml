@@ -27,6 +27,7 @@ jobs:
       - run: python scripts/pulse_sk_offer.py
         env:
           PYTHONPATH: api:scripts
+          TBT_PULSE_PAGE_EVIDENCE: ${{ vars.TBT_PULSE_PAGE_EVIDENCE }}
           BLINQ_PULSE_FREE_KEYS: ${{ vars.BLINQ_PULSE_FREE_KEYS }}
           PULSE_TENNIS_BOOK: ${{ inputs.book }}
           PULSE_TENNIS_BOOKS: ${{ vars.PULSE_TENNIS_BOOKS }}

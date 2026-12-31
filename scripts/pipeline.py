@@ -1320,6 +1320,12 @@ def _publish_predictions(
         candidate_snapshot = clean(build_selection_candidate_snapshot(
             predictions, generated_at=now, public_offer_day=public_offer_day,
         ))
+        if os.getenv("TBT_MORNING_EVIDENCE") == "true" and morning_refresh:
+            try:
+                from morning_diagnostics import annotate
+                annotate(candidate_snapshot)
+            except Exception:
+                print("::warning::Morning diagnostics unavailable, original candidate snapshot retained")
         if wave_options:
             candidate_snapshot["winner_waves"] = clean(wave_audit)
         candidate_month_path = store.directory / f"selection_candidates_{now:%Y-%m}.json.gz"
