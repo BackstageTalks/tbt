@@ -1,0 +1,79 @@
+name: Live Tennis API isolated Free archive gap pilot
+on:
+  workflow_dispatch:
+    inputs:
+      approval:
+        description: Enter LTA CDB ARCHIVE 8 after separate owner approval
+        required: true
+        type: string
+      approved_sha:
+        description: Exact approved 40-character main commit SHA for this pilot
+        required: true
+        type: string
+      free_no_concurrent_confirmed:
+        description: Confirm independent LTA Free key, no billed plan/auto top-up and no concurrent use of this principal
+        type: boolean
+        default: false
+      month_history_remaining:
+        description: Optional exact free-history headroom from verified account dashboard (0–20); leave blank for conservative full-month /usage proof only
+        type: string
+        default: ''
+      month_proof_utc:
+        description: UTC timestamp of the above dashboard verification (within 10 min, no concurrent calls since)
+        type: string
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: lta-free-archive-isolated
+  cancel-in-progress: false
+jobs:
+  probe:
+    if: github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && vars.LTA_GAP_ENABLED == 'on' && inputs.approval == 'LTA CDB ARCHIVE 8' && inputs.approved_sha == github.sha && inputs.free_no_concurrent_confirmed == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      PYTHONPATH: api:scripts:.
+    steps:
+      - name: Checkout exact revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: "${{ github.sha }}"
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: api/requirements-train.txt
+      - name: Offline synthetic checks
+        run: |
+          python -m pip install -r api/requirements-train.txt
+          python -m unittest discover -s tests -p test_lta_archive_gap_pilot.py
+      - name: Mint scoped private data read token
+        id: read_token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349
+        with:
+          app-id: "${{ vars.TBT_RESEARCH_APP_ID }}"
+          private-key: "${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}"
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: read
+      - name: Read and verify coherent canonical snapshot
+        env:
+          GH_TOKEN: "${{ steps.read_token.outputs.token }}"
+        run: |
+          test "$(gh repo view BackstageTalks/tbt-data --json visibility -q .visibility)" = PRIVATE
+          python scripts/download_stable_cdb.py --repository BackstageTalks/tbt-data \
+            --out "$RUNNER_TEMP/lta-gap/history" --report "$RUNNER_TEMP/lta-gap/source-report.json"
+      - name: Bounded aggregate archive detail check
+        env:
+          LTA: "${{ secrets.LTA }}"
+          LTA_GAP_ENABLED: "${{ vars.LTA_GAP_ENABLED }}"
+          LTA_GAP_APPROVED_SHA: "${{ inputs.approved_sha }}"
+          LTA_GAP_APPROVAL: "${{ inputs.approval }}"
+          LTA_FREE_NO_CONCURRENT_CONFIRMED: "${{ inputs.free_no_concurrent_confirmed }}"
+          LTA_MONTH_HISTORY_REMAINING: "${{ inputs.month_history_remaining }}"
+          LTA_MONTH_PROOF_UTC: "${{ inputs.month_proof_utc }}"
+        run: |
+          python -m scripts.lta_archive_gap_pilot --history "$RUNNER_TEMP/lta-gap/history" \
+            --snapshot-report "$RUNNER_TEMP/lta-gap/source-report.json"
