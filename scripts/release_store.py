@@ -655,7 +655,24 @@ class ReleaseStore:
                 f"repos/{self.repository}/releases/assets/{int(asset_id)}"]
         if name is not None:
             args.extend(["-f", f"name={name}"])
-        return gh(*args)
+        try:
+            return gh(*args)
+        except RuntimeError as exc:
+            # The API can commit a rename even if gh cannot parse its response.
+            # Only reconcile this known ambiguous diagnostic, never retry it.
+            if (self.repository != "BackstageTalks/tbt-data"
+                    or self.tag != "tbt-data-v1" or method != "PATCH"
+                    or not name or "unexpected end of JSON input" not in str(exc)):
+                raise
+            current = self._release_asset_inventory()
+            asset = current.get(name)
+            if (asset and asset.get("id") == int(asset_id)
+                    and asset.get("state") == "uploaded"
+                    and re.fullmatch(r"sha256:[0-9a-f]{64}", str(asset.get("digest", "")))
+                    and type(asset.get("size")) is int and asset["size"] >= 0
+                    and sum(item.get("id") == int(asset_id) for item in current.values()) == 1):
+                return ""  # Exact identity now has the intended name.
+            raise
 
     def _verified_asset(self, assets, name, path):
         asset = assets.get(name)
