@@ -3868,7 +3868,7 @@
   let ttView='daily', ttViewChosen=false, ttResultsCache=null, ttResultsDenied=false, ttPageOn=null;
   // #resultstt is the table tennis view of the Results route.
   let ttResultsOn=location.hash==='#resultstt', ttResultsPage=0;
-  let ttFilters={category:'all',offer:'all',window:'today',dateFrom:'',dateTo:'',membership:''};
+  let ttFilters={category:'all',offer:'all',competition:'all',window:'today',dateFrom:'',dateTo:'',membership:''};
   function ttVisible(){return ttSelected&&state.route==='predictions';}
   function ttResultsVisible(){return ttResultsOn&&state.route==='results';}
   // TT has its own markets in the home layout. TOP holds picks with odds from 1.50, LOCKS (id winner) the surest predictions at any price.
@@ -3975,11 +3975,14 @@
     ['tt-cup',{name:'TT Cup',file:'tt-cup-v2.webp',code:'TTC'}],
     ['tt-elite-series',{name:'TT Elite Series',file:'tt-elite-series-v2.webp',code:'TT',country:'PL',countryLabel:'POL'}],
   ]);
+  function ttLeagueKey(p){
+    const raw=p.league??p.competition;
+    return raw==null?'tt-elite-series':typeof raw==='string'?raw.trim().toLowerCase().replace(/\s+/g,'-'):'';
+  }
   function ttLeagueVisual(p,showAdded=false){
     // All legacy TT board rows originate in TT Elite Series. Do not assign
     // unknown explicit competitions to Elite, or infer a league from a flag.
-    const raw=p.league??p.competition;
-    const key=raw==null?'tt-elite-series':typeof raw==='string'?raw.trim().toLowerCase().replace(/\s+/g,'-'):'';
+    const key=ttLeagueKey(p);
     const league=TT_LEAGUE_LOGOS.get(key);
     const name=league?.name||lcopy('Table tennis','Stolný tenis','Stolní tenis');
     const fallback='<span class="hub-logo-fallback">'+(league?.code||'TT')+'</span>';
@@ -4208,7 +4211,7 @@
     const markets=ttVisibleCards(),memberships=resultsMembershipOptions();
     const category=markets.includes(f.category)?f.category:'all';
     const verified=state.ui?.dashboard?.tt_hub?.verified_yield===true;
-    const issued=sportResultsRows(category==='all'?markets:[category],f,ttPeriod,ttRule,verified);
+    const issued=sportResultsRows(category==='all'?markets:[category],f,ttPeriod,ttRule,verified).filter(p=>['all',ttLeagueKey(p)].includes(f.competition||'all'));
     const rows=issued.filter(p=>ttOutcome(p).kind!=='pending');
     const m=ttSummary(rows),voids=rows.length-m.n;
     const priced=verified?m:ttSummary(rows.filter(p=>!p.winner));
@@ -4220,7 +4223,7 @@
     const filters=`<section class="results-filter-shell"><button class="results-mobile-filter-toggle" type="button" data-tt-filter-toggle aria-expanded="false"><span class="results-mobile-filter-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.2 7.1v5.7l-3.6 1.7v-7.4z"></path></svg><strong>${escapeHtml(lcopy('Filters','Filtre','Filtry'))}</strong></span><span class="results-mobile-filter-current">${escapeHtml([memberTiers[f.membership]||'',sportResultsLabel(category,ttCardLabel),offerLabel,periodLabel].filter(Boolean).join(' · '))}<i aria-hidden="true"></i></span></button><div class="results-filter-bar results-filter-bar-v683">${
       field(publicText('Category'),'ttCategory',['all',...markets].map(id=>option(id,sportResultsLabel(id,ttCardLabel),category)).join(''))}${
       field(lcopy('Offer','Ponuka','Nabídka'),'ttOffer',sportOfferOptions().map(([v,l])=>option(v,l,f.offer)).join(''))}${
-      field(lcopy('Competition','Súťaž','Soutěž'),'ttCompetition',option('elite','TT Elite Series','elite'))}${
+      field(lcopy('Competition','Súťaž','Soutěž'),'ttCompetition',[['all',lcopy('All competitions','Všetky súťaže','Všechny soutěže')],...['tt-elite-series','czech-liga-pro','tt-cup'].map(id=>[id,TT_LEAGUE_LOGOS.get(id).name])].map(([v,l])=>option(v,l,f.competition||'all')).join(''))}${
       field(publicText('Period'),'ttWindow',options.map(([v,l])=>option(v,l,f.window)).join(''))}${hours?'':resultsRangeButton(f)}${
       memberships.length?field(lcopy('Membership','Členstvo','Členství'),'ttMembership',memberships.map(([v,l])=>option(v,l,f.membership)).join('')):''}</div></section>`;
     const cards=metricCards([
@@ -4246,7 +4249,7 @@
     const toggle=host.querySelector('[data-tt-filter-toggle]'),shell=()=>document.querySelector('.results-filter-shell');
     const redraw=()=>{const open=shell()?.classList.contains('is-open');ttResultsPage=0;renderRoute('results');if(open){shell()?.classList.add('is-open');shell()?.querySelector('[data-tt-filter-toggle]')?.setAttribute('aria-expanded','true');}};
     if(toggle)toggle.onclick=()=>toggle.setAttribute('aria-expanded',String(shell().classList.toggle('is-open')));
-    [['ttCategory','category'],['ttOffer','offer'],['ttMembership','membership']].forEach(([id,key])=>{const el=$(id);if(el)el.onchange=()=>{ttFilters[key]=el.value;redraw();$(id)?.focus({preventScroll:true});};});
+    [['ttCategory','category'],['ttOffer','offer'],['ttCompetition','competition'],['ttMembership','membership']].forEach(([id,key])=>{const el=$(id);if(el)el.onchange=()=>{ttFilters[key]=el.value;redraw();$(id)?.focus({preventScroll:true});};});
     const period=$('ttWindow'),range=$('resultsDateRange');
     if(period)period.onchange=()=>{Object.assign(ttFilters,{window:period.value,dateFrom:'',dateTo:''});redraw();if(ttFilters.window==='custom')openResultsRange(redraw,ttFilters);};
     if(range)range.onclick=()=>openResultsRange(redraw,ttFilters);
@@ -12814,7 +12817,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     $('upgradeDialogClose')?.focus({preventScroll:true});
   }
   function clearPrivateWorkspaceState(){
-    ttCache=null;ttResultsCache=null;ttResultsDenied=false;ttUntil=0;ttNotifyUntil=0;ttFilters={category:'all',offer:'all',window:'today',dateFrom:'',dateTo:'',membership:''};
+    ttCache=null;ttResultsCache=null;ttResultsDenied=false;ttUntil=0;ttNotifyUntil=0;ttFilters={category:'all',offer:'all',competition:'all',window:'today',dateFrom:'',dateTo:'',membership:''};
     document.querySelector('blinq-quotas')?.remove();
     state.adminBracket=null;state.adminBracketError='';state.adminBracketLoading=false;
     // Rendered Results HTML contains private member data; discard on sign-out.

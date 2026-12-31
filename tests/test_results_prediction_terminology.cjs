@@ -39,7 +39,7 @@ function sandbox(locale, items=[]) {
     hbOutcome:p=>({kind:p.outcome,profit:p.outcome==='win'?.75:null}),
     ttCardLabel:x=>x,hbCardLabel:x=>x,hbLeagueName:x=>x,HB_LEAGUES:new Map(),
     ttResultsPage:0,hbResultsPage:0,topResultsPager:()=> '',
-    sideAvatarHtml:()=> '',ttPlayer:(p,i)=>p.players[i],ttLeagueVisual:()=> '',
+    sideAvatarHtml:()=> '',ttPlayer:(p,i)=>p.players[i],ttLeagueVisual:()=> '',ttLeagueKey:()=>'tt-elite-series',TT_LEAGUE_LOGOS:new Map(['tt-elite-series','czech-liga-pro','tt-cup'].map(id=>[id,{name:id}])),
     ttPrice:p=>String(p.price),ttDots:()=>'',fmtResultDate:()=>'',fmtTime:()=> '',
     hbTeamBadge:()=>'',hbLeagueVisual:()=>'',hbPick:p=>p.players[p.side],hbPrice:p=>String(p.price),hbDots:()=> '',
   };
