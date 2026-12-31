@@ -45,7 +45,7 @@ Pass only private, locally verified release exports. Keep every generated report
 
 ## Prospective LOCKS comparison
 
-Only issued prices in [1.20, 1.49] qualify. Count excluded bands separately.
+Only issued prices in [1.20, 1.50) qualify. Count excluded bands separately.
 Use the release groups for acceptance, never the pooled current group or other.
 Pin the full build identifier separately before the first day. Recheck the planning
 variance before committing to a window. The following is a proposal only.
