@@ -4202,8 +4202,8 @@
     const markets=ttVisibleCards(),memberships=resultsMembershipOptions();
     const category=markets.includes(f.category)?f.category:'all';
     const verified=state.ui?.dashboard?.tt_hub?.verified_yield===true;
-    const issued=sportResultsRows(category==='all'?markets:[category],f,ttPeriod,ttRule,verified);
-    const rows=issued.filter(p=>ttOutcome(p).kind!=='pending'&&['all',ttLeagueKey(p)].includes(f.competition||'all'));
+    const issued=sportResultsRows(category==='all'?markets:[category],f,ttPeriod,ttRule,verified).filter(p=>['all',ttLeagueKey(p)].includes(f.competition||'all'));
+    const rows=issued.filter(p=>ttOutcome(p).kind!=='pending');
     const m=ttSummary(rows),voids=rows.length-m.n;
     const priced=verified?m:ttSummary(rows.filter(p=>!p.winner));
     const priceN=verified?priced.priced:priced.n;
