@@ -4,6 +4,7 @@ import io
 import json
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 from scripts import sap_v2_extended_probe as ext
 from test_sap_v2_coverage_probe import status, headers, sample, NOW, ENV
 
@@ -116,6 +117,21 @@ class TestExtended(unittest.TestCase):
         self.assertEqual(s["leagues"]["TT Elite Series"]["unmatched_or_ambiguous_v2"],1)
         s=ext.v6_summary(v6,"table-tennis",v2["events"][:1])
         self.assertEqual(s["leagues"]["TT Elite Series"]["candidate_period_slots_match_coherent_v2"],1)
+
+    def test_transport_identifies_application_and_stops_on_403(self):
+        point = ext.pbp_path("table-tennis", 123)
+        for route in (ext.STATUS, ext.V2_PATHS["tennis"], ext.V6_PATHS["handball"], point):
+            with self.subTest(route=route), patch.object(ext, "build_opener") as factory:
+                opener = factory.return_value
+                opener.open.side_effect = HTTPError("https://example.invalid", 403, "Forbid", {}, None)
+                with self.assertRaisesRegex(ext.base.Stop, "^http_403$"):
+                    ext.fetch(EXT_ENV["SAP"], route, frozenset({point}))
+                opener.open.assert_called_once()
+                req = opener.open.call_args.args[0]
+                self.assertEqual(req.full_url, ext.HOST + route)
+                self.assertEqual({k.lower(): v for k, v in req.header_items()}, {
+                    "user-agent": "BlinQ-Research-Pilot/1.0",
+                    "x-api-key": EXT_ENV["SAP"], "accept": "application/json"})
 
     def test_unrecognized_pbp_not_coverage(self):
         self.assertEqual(ext.pbp_summary({"raw":[]}, "tennis", {}),{"shape":"unrecognized_or_absent","usable_points":0})
