@@ -5,6 +5,7 @@ import io
 import json
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 from scripts import sap_v2_coverage_probe as probe
 
 NOW = datetime(2026, 12, 30, 12, tzinfo=timezone.utc)
@@ -157,6 +158,20 @@ class TestProbe(unittest.TestCase):
         self.assertEqual(result["periods_structurally_complete"], 1)
         self.assertEqual(result["periods_score_consistent"], 0)
         self.assertEqual(result.get("all_native_ids", 0), 0)
+
+    def test_transport_identifies_application_and_stops_on_403(self):
+        for route in (probe.STATUS_PATH, "/tennis/api/schedule/2026-07-01?timezoneName=UTC"):
+            with self.subTest(route=route), patch.object(probe, "build_opener") as factory:
+                opener = factory.return_value
+                opener.open.side_effect = HTTPError("https://example.invalid", 403, "Forbid", {}, None)
+                with self.assertRaisesRegex(probe.Stop, "^http_403$"):
+                    probe.fetch(ENV["SAP"], route)
+                opener.open.assert_called_once()
+                req = opener.open.call_args.args[0]
+                self.assertEqual(req.full_url, probe.BASE + route)
+                self.assertEqual({k.lower(): v for k, v in req.header_items()}, {
+                    "user-agent": "BlinQ-Research-Pilot/1.0",
+                    "x-api-key": ENV["SAP"], "accept": "application/json"})
 
     def test_transport_refuses_unknown_route_and_redirect(self):
         with patch.object(probe, "build_opener") as opener:

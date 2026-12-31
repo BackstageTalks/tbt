@@ -9,6 +9,8 @@ from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 BASE = "https://api.sportsapipro.com/v2"
+# Identify the application honestly, as the provider documents for urllib clients.
+USER_AGENT = "BlinQ-Research-Pilot/1.0"
 SPORTS = ("table-tennis", "handball", "tennis")
 DATES = ("2026-07-01", "2026-11-10", "2026-12-29")
 REQUESTS = tuple((sport, day) for day in DATES for sport in SPORTS)
@@ -71,7 +73,7 @@ def fetch(key, path):
     if path not in allowed:
         raise Stop("route_denied")
     try:
-        req = Request(BASE + path, headers={"x-api-key": key, "Accept": "application/json"})
+        req = Request(BASE + path, headers={"x-api-key": key, "Accept": "application/json", "User-Agent": USER_AGENT})
         # No proxy inherited from environment and no redirect/retry.
         with build_opener(ProxyHandler({}), NoRedirect()).open(req, timeout=30) as resp:
             if resp.status != 200:

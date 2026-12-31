@@ -32,7 +32,7 @@ def fetch(key, path, permitted_points=frozenset()):
     if path not in {STATUS, *V2_PATHS.values(), *V6_PATHS.values()} and path not in permitted_points:
         raise base.Stop("route_denied")
     try:
-        req = Request(HOST + path, headers={"x-api-key": key, "Accept": "application/json"})
+        req = Request(HOST + path, headers={"x-api-key": key, "Accept": "application/json", "User-Agent": base.USER_AGENT})
         with build_opener(ProxyHandler({}), base.NoRedirect()).open(req, timeout=30) as resp:
             if resp.status != 200:
                 raise base.Stop("unexpected_http_status")
