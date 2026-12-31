@@ -27,13 +27,16 @@ def active():
     # Protect all data.yml modes. Titles alone cannot distinguish refreshes.
     # Never use the private data token to inspect public workflow state.
     env = dict(os.environ, GH_TOKEN=os.environ["NIGHT_PUBLIC_GH_TOKEN"])
-    for status in ("in_progress", "queued", "waiting", "pending", "requested"):
-        url = f"repos/BackstageTalks/tbt/actions/workflows/data.yml/runs?status={status}&per_page=1"
-        result = json.loads(subprocess.check_output(
-            ["gh", "api", url], env=env, timeout=6, stderr=subprocess.DEVNULL))
-        if not isinstance(result, dict) or result.get("total_count") != 0 or result.get("workflow_runs") != []:
-            return True
-    return False
+    url = "repos/BackstageTalks/tbt/actions/workflows/data.yml/runs?per_page=20"
+    result = json.loads(subprocess.check_output(
+        ["gh", "api", url], env=env, timeout=6, stderr=subprocess.DEVNULL))
+    if not isinstance(result, dict):
+        return True
+    total, runs = result.get("total_count"), result.get("workflow_runs")
+    if (type(total) is not int or total < 0 or not isinstance(runs, list)
+            or len(runs) != min(total, 20)):
+        return True
+    return any(not isinstance(run, dict) or run.get("status") != "completed" for run in runs)
 
 
 def defer(collecting=False):
@@ -50,7 +53,7 @@ def admit(wait_seconds):
     repo, path = lock.DEFAULT_REPOSITORY, Path(lock.DEFAULT_STATE)
     deadline = time.monotonic() + wait_seconds
     while time.monotonic() < deadline:
-        if defer():
+        if protected(datetime.now(timezone.utc)):
             return False
         if lock._remote_lock(repo, retry_deadline=deadline) is None:
             if defer() or time.monotonic() >= deadline:
@@ -65,7 +68,7 @@ def admit(wait_seconds):
             # Cover dispatch during tag creation. The workflow's always step
             # releases only our verified tag, including after this early exit.
             return not defer() and time.monotonic() < deadline
-        time.sleep(min(20, max(0, deadline - time.monotonic())))
+        time.sleep(min(60, max(0, deadline - time.monotonic())))
     return False
 
 
