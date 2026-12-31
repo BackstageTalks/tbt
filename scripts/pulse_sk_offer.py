@@ -399,6 +399,7 @@ def collect(state, now, get=None, pause=None, key=None, clock=None, pages_cap=No
     archived_board = {"schema": 1, "captured_at": observed.isoformat(),
                       "coverage": coverage,
                       "price": ["market", "period", "outcome", "line", "name", "odds"], "sections": markets}
+    archived_board.update(page_evidence(pages, coverage, os.getenv("TBT_PULSE_PAGE_EVIDENCE") == "true"))
     try:
         state.archive(archive_name, archived_board)
     except Exception as error:  # The aces offer for the model is already saved.
@@ -755,6 +756,25 @@ def quota_sample(result, now):
             "quality": [result["calls"], result.get("successful_pages", max(0, result["calls"] - failed))]}
 
 
+def page_evidence(pages, coverage, enabled):
+    """Private acquisition clocks. Never infer absence from a partial response."""
+    if not enabled:
+        return {}
+    return {"page_evidence": {
+        book: {"complete": coverage.get(book) == "ok" and bool(responses),
+               "pages": [{"index": n, "captured_at": at.isoformat(), "rows": len(events)}
+                         for n, (events, at) in enumerate(responses, 1)]}
+        for book, responses in pages.items()}}
+
+
+def morning_risk(used, now, pages):
+    """Lower bound on remaining full scans, excluding today and retries."""
+    from calendar import monthrange
+    utc = now.astimezone(timezone.utc)
+    remaining = monthrange(utc.year, utc.month)[1] - utc.day
+    return used + remaining * pages > MONTH_PLAN
+
+
 def main():
     from tennis_state import State
     import pulse_free_keys as free
@@ -774,6 +794,14 @@ def main():
         if result["calls"] and os.getenv("RUNNER_TEMP"):
             from tbt.providers.quota_sample import _stage
             _stage("pulse", quota_sample(result, now))
+    accounts = result.get("accounts", {"default": result})
+    for pool, account in accounts.items():
+        # A fallback pool can cover both boards. Never mix balances across pools.
+        pages = PAGES * len(READ)
+        if "accounts" in result:
+            pages = 4 * (len(free.settings(os.environ)[0]) if pool == "pulseFallback" else 1)
+        if morning_risk(account["used_this_month"], now, pages):
+            print("::warning::Pulse: remaining balance cannot cover every future full morning without retries")
     print(json.dumps(result, ensure_ascii=False, indent=1))  # counts only
     if os.getenv("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:

@@ -213,6 +213,8 @@ jobs:
       # the candidate mode and its independent approval gate. Merge is harmless.
       TBT_RANK_SOURCE: ${{ vars.TBT_MARKET_ANCHORED_OWNER_APPROVED == 'true' && vars.TBT_RANK_SOURCE == 'market_anchored' && 'market_anchored' || 'model' }}
       # Frozen model+market blend for Match Winner. Both owner variables required; merge is harmless.
+      BLINQ_PRIVATE_RECEIPT_ENABLED: ${{ vars.TBT_PRIVATE_RECEIPT == 'true' && 'true' || 'false' }}
+      TBT_MORNING_EVIDENCE: ${{ vars.TBT_MORNING_EVIDENCE == 'true' && 'true' || 'false' }}
       TBT_MARKET_BLEND: ${{ vars.TBT_MARKET_BLEND_OWNER_APPROVED == 'true' && vars.TBT_MARKET_BLEND == 'true' && 'true' || 'false' }}
       # Read-only opt-in for the winner display. No new collector or schedule.
       TBT_TOP_BLEND_SELECT: ${{ vars.TBT_TOP_BLEND_SELECT == 'true' && 'true' || 'false' }}
@@ -726,13 +728,15 @@ jobs:
             fi
             # Admin 'Ponuka' switches override GitHub Variables for keys the
             # owner saved in admin. Unreachable store => Variables unchanged.
+            receipt_source=fallback
             flags_url="${BLINQ_SHARED_API_BUDGET_URL%/api-budget/reserve}/offer-flags"
             if [[ "$MORNING_REFRESH" == true ]]; then
               flags_file="$(mktemp)"
-              python scripts/morning_offer_flags.py "$flags_url" "$flags_file"
+              receipt_source="$(python scripts/morning_offer_flags.py "$flags_url" "$flags_file")"
               while IFS='=' read -r k v; do export "$k=$v"; done < "$flags_file"
               rm -f "$flags_file"
             elif flags_json="$(curl -fsS -m 15 -H "X-Blinq-Worker-Token: $BLINQ_SHARED_API_BUDGET_TOKEN" "$flags_url")"; then
+              receipt_source=response
               while IFS='=' read -r k v; do
                 [[ "$k" =~ ^TBT_[A-Z0-9_]+$ ]] || continue
                 export "$k=$v"; echo "Admin offer flag: $k=$v"
@@ -744,6 +748,9 @@ jobs:
             for k in TBT_GAMES_SUSPENDED TBT_SETS_SUSPENDED; do
               if [[ "${!k:-}" != true ]]; then export "$k=sk"; fi
             done
+            if [[ "${BLINQ_PRIVATE_RECEIPT_ENABLED:-false}" == true ]]; then
+              python scripts/offer_receipt.py flags "$receipt_source" || echo "::warning::Private flag receipt unavailable"
+            fi
             # This allocator is selected before Python starts. Restrict it to
             # the two compact daily offer paths, not training or backtests.
             if [[ "${MODE:-}" == current-refresh || ( "${MODE:-}" == refresh && "${MORNING_REFRESH:-}" == true ) ]]; then
@@ -1241,6 +1248,13 @@ jobs:
           python scripts/prepare_feed.py
           test -s api/data/feed.json
           python scripts/verify_presentation_feed.py api/data/feed.json --summary
+
+      - name: Check offer against the current private snapshot
+        if: vars.TBT_PRIVATE_RECEIPT == 'true' && (env.MODE == 'refresh' || env.MODE == 'current-refresh')
+        continue-on-error: true
+        env:
+          BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING || secrets.BLINQ_STORAGE_CONNECTION_STRING }}
+        run: python scripts/offer_receipt.py feed api/data/feed.json
 
       - name: Verify private planned ace evidence
         if: ${{ !cancelled() && env.MODE == 'refresh' && env.MORNING_REFRESH == 'true' }}

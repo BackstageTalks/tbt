@@ -30,7 +30,7 @@ def validated(payload):
     return flags
 
 
-def resolve(fetch, load, save, sleep=time.sleep):
+def resolve(fetch, load, save, sleep=time.sleep, source=None):
     for attempt in range(3):
         try:
             flags = validated(fetch())
@@ -41,10 +41,15 @@ def resolve(fetch, load, save, sleep=time.sleep):
                 sleep((2, 5)[attempt])
             continue
         save({"ok": True, "env": flags})
+        if source is not None:
+            source.append("admin")
         return flags
     print("::warning::Admin offer flags stale", file=sys.stderr)
     try:
-        return validated(load())
+        cached = validated(load())
+        if source is not None:
+            source.append("cache")
+        return cached
     except Exception as exc:
         # Never block the morning offer: no cache -> GitHub Variables unchanged.
         print(f"::warning::Admin offer flags unavailable; using GitHub Variables ({type(exc).__name__})",
@@ -77,7 +82,9 @@ def main(url, output):
         except Exception:
             print("::warning::Admin offer flags cache write failed", file=sys.stderr)
 
-    flags = resolve(fetch, cache, save)
+    source = []
+    flags = resolve(fetch, cache, save, source=source)
+    print(source[0] if source else "fallback")
     Path(output).write_text("".join(f"{key}={value}\n" for key, value in flags.items()), encoding="utf-8")
 
 
