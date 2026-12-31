@@ -1325,13 +1325,12 @@ class RapidTennisClient:
         raw: dict[str, Any],
         source_category_id: int | None,
         source_category_name: str = "",
-        player_tours: dict[str, str] | None = None,
     ) -> str | None:
         cup = team_cup_tour(cls._event_text(raw), source_category_name)
         if cup is not None:
             return cup
         if is_united_cup(cls._event_text(raw), source_category_name):
-            return cls._united_cup_tour(raw, player_tours)
+            return cls._united_cup_tour(raw)
         if source_category_id in cls._ATP_CATEGORY_IDS:
             return "atp"
         if source_category_id in cls._WTA_CATEGORY_IDS:
@@ -1658,12 +1657,14 @@ class RapidTennisClient:
                     raw,
                     category_id,
                     category_name,
-                    getattr(self, "player_tours", None),
                 )
+                united = is_united_cup(category_name, self._event_text(raw))
+                if united and event_tour is None:
+                    event_tour = self._united_cup_tour(raw, getattr(self, "player_tours", None))
                 if event_tour != tour:
                     continue
                 # United Cup rubbers are checked in both directions, so issued picks can settle.
-                if (is_united_cup(category_name, self._event_text(raw))
+                if (united
                         and self._cup_singles_players(self._annotate_event(raw, category_id, category_name)) is None):
                     continue
                 # Re-check the event grade; provider categories can be broad.
