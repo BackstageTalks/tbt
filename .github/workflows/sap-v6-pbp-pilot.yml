@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   probe:
-    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && vars.SAP_V6_PBP_PILOT_ENABLED == 'on' && inputs.approval == 'SAP V6 PBP 12 DATA' && inputs.free_no_topup_confirmed == true
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && vars.SAP_V6_PBP_PILOT_ENABLED == 'on' && vars.SAP_GAP_ENABLED != 'on' && inputs.approval == 'SAP V6 PBP 12 DATA' && inputs.free_no_topup_confirmed == true
     runs-on: ubuntu-latest
     timeout-minutes: 9
     steps:
