@@ -50,13 +50,16 @@ def impact(receipts, deliveries):
     index = defaultdict(list)
     for proof in deliveries:
         index[(proof["run"], proof["attempt"])].append(proof)
+    attempts = Counter((r["run"], r["attempt"]) for r in receipts)
     for receipt in receipts:
         key = receipt["run"], receipt["attempt"]
         matches = index[key]
         problems = set(receipt.get("issues", []))
+        if attempts[key] != 1:
+            problems.add("duplicate_receipt")
         if receipt.get("stage") != "prepared" or receipt.get("schema") != 1:
             problems.add("invalid_receipt")
-        if receipt.get("source") in ("fallback", "cache"):
+        if receipt.get("source") not in ("admin", "response"):
             problems.add("degraded_settings")
         if len(matches) != 1:
             problems.add("missing_delivery" if not matches else "ambiguous_delivery")
@@ -65,10 +68,15 @@ def impact(receipts, deliveries):
             # Feed SHA binds all sections. Do not equate serving with a sent notification.
             if proof.get("status") != "verified" or proof.get("stale") is not False:
                 problems.add("unverified_serving")
+            if (not receipt.get("target_offer_day")
+                    or receipt.get("target_offer_day") != proof.get("target_offer_day")):
+                problems.add("target_day_mismatch")
             if (not re.fullmatch(r"[a-f0-9]{64}", receipt.get("file_sha256", ""))
                     or receipt.get("file_sha256") != proof.get("file_sha256")):
                 problems.add("delivery_mismatch")
         yield {"run": key[0], "attempt": key[1], "issues": sorted(problems), "confirmed": not problems}
+    for run, attempt in sorted(set(index) - set(attempts)):
+        yield {"run": run, "attempt": attempt, "issues": ["missing_receipt"], "confirmed": False}
 
 
 def failures(runs):

@@ -55,14 +55,16 @@ def test_no_snapshot_vs_unrecoverable():
 
 def test_readback_not_echo_or_other_attempt():
     digest = "d"*64
-    line = "BLINQ_SERVING_READBACK " + json.dumps(dict(status="verified", stale=False, file_sha256=digest))
-    receipts = [dict(schema=1, stage="prepared", run="7", attempt="2", file_sha256=digest, source="admin")]
+    line = "BLINQ_SERVING_READBACK " + json.dumps(dict(status="verified", target_offer_day="2027-01-01", stale=False, file_sha256=digest))
+    receipts = [dict(schema=1, stage="prepared", target_offer_day="2027-01-01", run="7", attempt="2", file_sha256=digest, source="admin")]
     proofs = list(readback_lines(7, 2, ["echo "+line, "2027-01-01T09:00:00Z "+line]))
     assert len(proofs) == 1
     assert list(impact(receipts, proofs))[0]["confirmed"]
-    for change in (dict(stale=True),dict(attempt="3"),dict(file_sha256="a"*64)):
+    for change in (dict(stale=True),dict(target_offer_day="2026-12-31"),dict(attempt="3"),dict(file_sha256="a"*64)):
         assert not list(impact(receipts, [{**proofs[0], **change}]))[0]["confirmed"]
     assert not list(impact(receipts, proofs*2))[0]["confirmed"]
+    assert not list(impact(receipts*2, proofs))[0]["confirmed"]
+    assert list(impact([], proofs))[0]["issues"] == ["missing_receipt"]
     assert failures([[1,"p","a","failure","push",1,"x"],[2,"p","b","success","push",1,"y"]]) == {"other_sha":1}
 
 def test_candidate_freeze_uses_only_strict_prime(monkeypatch):
@@ -90,3 +92,23 @@ def test_repeated_receipt_does_not_replace_first(tmp_path, monkeypatch):
     with pytest.raises(FileExistsError):
         offer_receipt.main("flags","admin")
     assert json.loads((tmp_path/"offer-100-1.json").read_text())["source"] == "cache"
+
+
+def test_strict_book_requires_unique_preissue_snapshot(monkeypatch):
+    from closing_observations import _book_contract
+    monkeypatch.setenv("BLINQ_STRICT_PULSE_IDENTITY","true")
+    at = stamp("2027-01-03T08:00:00Z")
+    start = stamp("2027-01-03T12:00:00Z")
+    players = dict(player1=dict(id="1",name="A"), player2=dict(id="2",name="B"))
+    row = dict(event_id="one", **players)
+    pub = dict(market="match_winner",selection_id="1",odds=1.75)
+    frozen = dict(event_id="one", players=players, scheduled_at=start.isoformat(), odds_source="pulse_sk",
+                  odds_bookmaker="Tipsport", odds_provider_event_id="native", odds=1.75,
+                  market_captured_at=at.isoformat(),
+                  two_way_match_winner=dict(captured_at=at.isoformat(),player1_odds=1.75,player2_odds=2.1))
+    common = dict(provider="pulse_sk",bookmaker="Tipsport",event_id="native", market="MATCH_RESULT",
+                  line=None,home="B",away="A",captured_at=at,completed_at=at,scheduled_at=start,per_event=True)
+    pair = [dict(common,selection="AWAY",odds=1.75),dict(common,selection="HOME",odds=2.1)]
+    assert _book_contract(row,pub,frozen,[pair],start,at)["side"] == "A"
+    for frames in ([], [pair,pair], [[dict(q,home="C") for q in pair]], [[dict(q,completed_at=start) for q in pair]]):
+        assert _book_contract(row,pub,frozen,frames,start,at) is None

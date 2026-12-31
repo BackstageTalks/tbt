@@ -48,7 +48,7 @@ def reason(row, card, live=False):
 
 
 def annotate(snapshot):
-    """Call only in the private writer, before outcome data becomes available."""
+    """First eligible observation may be a refresh after the early morning job."""
     at = waves.dt(snapshot["generated_at"])
     day = at.astimezone(waves.LOCAL).date().isoformat()
     if not 330 <= at.astimezone(waves.LOCAL).hour * 60 + at.astimezone(waves.LOCAL).minute < 720:

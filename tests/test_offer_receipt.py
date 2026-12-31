@@ -44,3 +44,11 @@ def test_page_evidence_never_confuses_unknown_with_empty():
     doc = page_evidence(pages, {"A":"page_cap","B":"ok"}, True)["page_evidence"]
     assert not doc["A"]["complete"] and not doc["B"]["complete"]
     assert "not in evidence" not in str(doc)
+
+
+def test_calendar_rollover_before_betting_day_and_unapproved_next_day():
+    at = datetime(2027, 1, 15, 2, tzinfo=timezone.utc)
+    feed = dict(generated_at="2027-01-14T22:30:00Z", top_daily_picks=[dict(event_id=1,winner_id=2)],
+                prime_picks=[], value_picks=[])
+    assert compare(feed, feed, at)["target_offer_day"] == "2027-01-14"
+    assert compare(feed, feed, at.replace(hour=6))["issues"] == ["wrong_day_or_future"]

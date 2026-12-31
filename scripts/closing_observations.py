@@ -106,6 +106,9 @@ def _book_contract(row, x, proof, pulse, start, issued):
     base = contract(row, x, proof) if proof else None
     if not base:
         return None
+    if strict and (not row.get("event_id") or str(row["event_id"]) != str(proof.get("event_id"))
+                   or stamp(proof.get("scheduled_at")) != start or issued >= start):
+        return None
     when = stamp(proof.get("market_captured_at"))
     if not when or not when <= issued or proof.get("odds") != x.get("odds"):
         return None
@@ -120,6 +123,8 @@ def _book_contract(row, x, proof, pulse, start, issued):
                 or q["scheduled_at"] != start or any(q[k] != base[k] for k in
                 ("bookmaker", "event_id", "market", "line"))):
             continue
+        if strict and (q.get("provider") != "pulse_sk" or not when <= q["completed_at"] <= issued):
+            return None
         names = (q["home"], q["away"])
         order = strict_order(names, proof, row) if strict else _order(names, row, start)
         if not order:

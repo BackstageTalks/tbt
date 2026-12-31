@@ -1320,7 +1320,7 @@ def _publish_predictions(
         candidate_snapshot = clean(build_selection_candidate_snapshot(
             predictions, generated_at=now, public_offer_day=public_offer_day,
         ))
-        if os.getenv("TBT_MORNING_EVIDENCE") == "true" and morning_refresh:
+        if os.getenv("TBT_MORNING_EVIDENCE") == "true":
             try:
                 from morning_diagnostics import annotate
                 annotate(candidate_snapshot)

@@ -1,14 +1,12 @@
 """Private per-attempt offer diagnostics. Never dump a feed, identifiers or environment."""
 from datetime import datetime, timezone
 from pathlib import Path
-from zoneinfo import ZoneInfo
 import hashlib
 import json
 import os
 import re
 import sys
 
-LOCAL = ZoneInfo("Europe/Bratislava")
 BOOL = ("MARKET_BLEND", "TOP_BLEND_SELECT", "BLEND_TWO_WAVE", "TOP_REQUIRE_MARKET_SIDE", "TOP_EMERGENCY_FILL")
 NUM = ("TOP_MIN_PICKS", "TOP_MAX_MARKET_GAP", "ACES_DAILY_LIMIT", "MOST_ACES_MIN_GAP")
 
@@ -48,11 +46,18 @@ def compare(expected, actual, now):
     problems = []
     if (stamp, groups) != summary(expected):
         problems.append("generation_or_selection_mismatch")
-    if stamp.astimezone(LOCAL).date() != now.astimezone(LOCAL).date() or stamp > now:
+    from verify_live_serving_readback import expected_target_day
+    from tbt.services.feed import _betting_day_key
+    target = None
+    try:
+        if stamp > now:
+            raise ValueError("future generation")
+        target = expected_target_day(actual, _betting_day_key(now), now=now)
+    except ValueError:
         problems.append("wrong_day_or_future")
     if not groups["top_daily_picks"]:
         problems.append("empty_top")
-    return {"selection_digest": hashlib.sha256(json.dumps(groups, sort_keys=True).encode()).hexdigest(),
+    return {"target_offer_day": target, "selection_digest": hashlib.sha256(json.dumps(groups, sort_keys=True).encode()).hexdigest(),
             "generated_at": stamp.isoformat(), "counts": {k: len(v) for k, v in groups.items()},
             "issues": problems}
 
