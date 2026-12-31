@@ -62,7 +62,8 @@ def annotate(snapshot):
         category = provenance(row, at)
         card = _market_card(row)
         evidence = {"gate": reason(row, card, True), "source": category}
-        if row.get("selected_section") == "prime" and category in {"median", "single"}:
+        if (row.get("selected_section") == "prime" and category in {"median", "single"}
+                and locks_band((row.get("betting") or {}).get("odds")) == "current"):
             fair = waves.number(row["betting"].get("fair_implied_probability"))
             if fair is not None and 0 < fair < 1:
                 evidence.update(version=VERSION, candidate=blend(waves.model_for(row), fair))
@@ -78,6 +79,21 @@ def score(samples):
         result["scores"][label]["calibration_bias"] = sum(
             values[label] - y for _, y, values in samples) / len(samples)
     return result
+
+
+def model_release(value):
+    # Only emit a numeric release, never arbitrary snapshot text.
+    match = re.fullmatch(r"v?(\d+(?:\.\d+){1,3})(?:-v[0-9]+-[0-9]{8}T[0-9]{6,12}Z)?", str(value))
+    return "v" + match[1] if match else "other"
+
+
+def locks_band(value):
+    price = waves.number(value)
+    if price is None or not 1 < price < float("inf"):
+        return "missing_price"
+    if price < 1.20:
+        return "below_floor"
+    return "current" if price <= 1.49 else "above_ceiling"
 
 
 def report(snapshots, outcomes, first, last):
@@ -122,6 +138,10 @@ def report(snapshots, outcomes, first, last):
             if (row.get("selected_section") != "prime" or result not in (0, 1)
                     or source not in ("median", "single")):
                 continue
+            band = locks_band(row["betting"].get("odds"))
+            declared[f"paired_{band}"] += 1
+            if band != "current":
+                continue  # all performance and prospective groups use the current card only
             baseline = waves.number(row.get("blinq_probability"))
             fair = waves.number(row["betting"].get("fair_implied_probability"))
             if not (baseline and 0 < baseline < 1 and fair and 0 < fair < 1):
@@ -131,10 +151,8 @@ def report(snapshots, outcomes, first, last):
                           or proof.get("source") != source):
                 raise ValueError("frozen candidate mismatch")
             mode = "frozen" if proof else "reconstructed"
-            version = str(row["model_version"])
-            if not re.fullmatch(r"v?\d+(?:\.\d+){1,3}", version):
-                version = "other"
-            for segment in ("all", group, version, day[:7], source, f"{version}/{group}/{day[:7]}"):
+            version = model_release(row["model_version"])
+            for segment in ("current", group, version, day[:7], source, f"{version}/{group}/{day[:7]}"):
                 samples[f"{mode}/{segment}"].append((day, result, {"model": baseline, "wave1": candidate}))
         status = ("empty_input" if not rows else "unrestorable" if not restored else
                   "top" if picks else "no_eligible_competition" if not eligible else "no_selection")

@@ -70,15 +70,18 @@ def test_readback_not_echo_or_other_attempt():
 def test_candidate_freeze_uses_only_strict_prime(monkeypatch):
     import morning_diagnostics as diag
     from tbt.services.market_blend import blend
-    row = dict(selected_section="prime", betting={"fair_implied_probability": .7})
+    row = dict(selected_section="prime", betting={"fair_implied_probability": .7, "odds": 1.20})
     monkeypatch.setattr(diag.waves, "restore", lambda raw, at, day: raw)
     monkeypatch.setattr(diag.waves, "model_for", lambda row: .8)
     monkeypatch.setattr(diag, "provenance", lambda row, at: "single")
     monkeypatch.setattr(diag, "_market_card", lambda row: None)
-    snap = dict(generated_at="2027-01-03T08:00:00Z", rows=[row,dict(row,selected_section="value")])
+    snap = dict(generated_at="2027-01-03T08:00:00Z", rows=[
+        row, dict(row, selected_section="value"),
+        dict(row, betting=dict(row["betting"], odds=1.19)),
+        dict(row, betting=dict(row["betting"], odds=1.50))])
     diag.annotate(snap)
     assert row["morning_evidence"]["candidate"] == blend(.8,.7)
-    assert "candidate" not in snap["rows"][1]["morning_evidence"]
+    assert all("candidate" not in r["morning_evidence"] for r in snap["rows"][1:])
     assert row["selected_section"] == "prime"
 
 
@@ -112,3 +115,13 @@ def test_strict_book_requires_unique_preissue_snapshot(monkeypatch):
     assert _book_contract(row,pub,frozen,[pair],start,at)["side"] == "A"
     for frames in ([], [pair,pair], [[dict(q,home="C") for q in pair]], [[dict(q,completed_at=start) for q in pair]]):
         assert _book_contract(row,pub,frozen,frames,start,at) is None
+
+
+def test_current_locks_release_and_boundaries():
+    from morning_diagnostics import model_release, locks_band
+    for release in ("v7.2.1", "v7.2.3"):
+        assert model_release(release + "-v201-20261223T014825921034Z") == release
+        assert model_release(release) == release
+    assert model_release("v7.2.3-unverified") == "other"
+    assert [locks_band(x) for x in (None, 1.19, 1.20, 1.49, 1.50)] == [
+        "missing_price", "below_floor", "current", "current", "above_ceiling"]

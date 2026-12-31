@@ -10,3 +10,7 @@ offline replay and browser profiling. See scripts/morning_diagnostics.md for
 reproduction and acceptance. The biggest risks are reduced measured coverage and
 missing private readbacks. Disable the optional switches or revert the code.
 Live publication and prospective performance are unverified.
+
+Review follow-up restricts both new LOCKS candidates and historical scoring to
+the current price range, parses timestamped release labels, and updates the
+proposed measurement window. No serving or selection changes.

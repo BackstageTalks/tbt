@@ -45,9 +45,14 @@ Pass only private, locally verified release exports. Keep every generated report
 
 ## Prospective LOCKS comparison
 
-Proposed fixed analysis window is 150 consecutive calendar days beginning on the first
+Only issued prices in [1.20, 1.49] qualify. Count excluded bands separately.
+Use the release groups for acceptance, never the pooled current group or other.
+Pin the full build identifier separately before the first day. Recheck the planning
+variance before committing to a window. The following is a proposal only.
+
+Proposed fixed analysis window is 210 consecutive calendar days beginning on the first
 full local day after approved activation. Record the start, end, serving version and
-commit before activation. Do not select the best interim date. Require at least 112
+commit before activation. Do not select the best interim date. Require at least 165
 graded morning clusters on the same serving version. Otherwise report insufficient data.
 The planning approximation targets 90 percent marginal power at two-sided 5 percent
 for changes of 0.015 in log loss and 0.004 in Brier, assuming comparable day variance.
