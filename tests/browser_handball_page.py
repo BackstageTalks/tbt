@@ -76,7 +76,7 @@ def main():
             dots = page.locator('#dailyHubBody .tt-book-dot').evaluate_all('n=>n.map(x=>getComputedStyle(x).backgroundColor)')
             assert dots == ['rgb(255, 146, 43)', 'rgb(69, 157, 255)', 'rgb(255, 218, 53)'], dots  # Niké, Tipsport, Fortuna; row 2 has no name
             kpi = page.locator('#dashboardKpis').inner_text()
-            assert page.locator('#dashboardKpis .dashboard-kpi').count() == 4 and '79.0%' in kpi and '62' in kpi and ' – ' not in kpi, kpi
+            assert page.locator('#dashboardKpis .dashboard-kpi').count() == 4 and '79.0%' in kpi and 'PRIEMERNÝ KURZ' in kpi.upper() and '1.40' in kpi and 'VYHODNOTENÉ' not in kpi.upper() and ' – ' not in kpi, kpi
             shot('offer')
             page.locator('[data-hb-rank="1"] [data-tt-detail]').click()
             text = page.locator('#ttPopover').inner_text()
@@ -165,6 +165,15 @@ def main():
                 shot('admin', True)
                 page.evaluate(ADMIN, ['hbkpi', 'elite'])
                 assert page.locator('[data-admin-hb=kpi-fourth]').is_checked()
+                # The same indicators and default cards as table tennis; a saved "settled" card turns into one not shown yet.
+                metrics = "a=>[...document.querySelectorAll(`[data-admin-${a}=kpi-metric]`)].map(n=>[n.value,[...n.options].map(o=>o.text)])"
+                handball = page.evaluate(metrics, 'hb')
+                page.evaluate("()=>{const d=countTest.state.ui.dashboard;window.ttHub=d.tt_hub;delete d.tt_hub;}")
+                page.evaluate(ADMIN, ['ttkpi', 'elite'])
+                assert len(handball) == 4 and handball == page.evaluate(metrics, 'tt'), handball
+                page.evaluate("()=>{const d=countTest.state.ui.dashboard;d.tt_hub=window.ttHub;d.handball_hub.kpi_cards=['avg_odds','success','settled','roi'].map(metric=>({metric,period:'30'}));}")
+                page.evaluate(ADMIN, ['hbkpi', 'elite'])
+                assert [v for v, _ in page.evaluate(metrics, 'hb')] == ['avg_odds', 'success', 'today_picks', 'roi']
                 page.locator('[data-admin-hb=kpi-fourth]').uncheck()
                 page.locator('[data-admin-hb=kpi-period][data-admin-hb-index="1"]').select_option('7')
                 shot('admin-kpi', True)

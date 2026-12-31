@@ -4325,26 +4325,27 @@
     const first=window==='custom'?from:window==='all'?'':dateOnlyAddDays(day,1-(window==='today'?1:Number(window))),last=window==='custom'?(to||from):day;
     return (hbResultsCache.cards?.[id]||[]).map(p=>({...p,card:id})).filter(p=>{const key=ttBettingDay(p);return key>=first&&key<=last;});
   }
-  // Every KPI describes TOP; U/O has its own numbers on Results.
-  const HB_KPI_METRICS={today_picks:'Dnešné predikcie',success:'Úspešnosť TOP',settled:'Vyhodnotené TOP',avg_odds:'Priemerný kurz TOP',roi:'ROI TOP',units:'Yield TOP (jednotky)'};
+  // The same indicators as table tennis (TT_KPI_METRICS), counted from TOP; U/O has its own numbers on Results.
   function hbKpiCards(){
-    const hub=hbHub();
-    return ['today_picks','success','settled','roi'].map((metric,i)=>{
-      const row=hub.kpi_cards?.[i]||{},own=Object.hasOwn(HB_KPI_METRICS,row.metric)?row.metric:metric;
+    const hub=hbHub(),defaults=['today_picks','success','avg_odds','roi'],saved=defaults.map((_,i)=>hub.kpi_cards?.[i]||{}),used=new Set(saved.map(row=>row.metric));
+    return defaults.map((metric,i)=>{
+      // A saved indicator that is no longer offered becomes one the other cards do not show.
+      const row=saved[i],own=Object.hasOwn(TT_KPI_METRICS,row.metric)?row.metric:!row.metric||!used.has(metric)?metric:defaults.find(id=>!used.has(id))||metric;
+      used.add(own);
       return {metric:own,period:own==='today_picks'?'today':['auto',...TT_KPI_DAYS].includes(row.period)?row.period:'30',caption:hub.kpi_captions?.[i]!==false};
     });
   }
   function hbKpiFourth(){return hbHub().fourth_card!==false;}
   function hbKpiValue({metric,period,caption}){
-    const label={today_picks:lcopy('TODAY PREDICTIONS','DNEŠNÉ PREDIKCIE','DNEŠNÍ PREDIKCE'),success:lcopy('HIT RATE','ÚSPEŠNOSŤ','ÚSPĚŠNOST'),settled:lcopy('SETTLED','VYHODNOTENÉ','VYHODNOCENÉ'),avg_odds:lcopy('AVERAGE ODDS','PRIEMERNÝ KURZ','PRŮMĚRNÝ KURZ'),roi:'ROI',units:'YIELD'}[metric];
+    const label={today_picks:lcopy('TODAY PREDICTIONS','DNEŠNÉ PREDIKCIE','DNEŠNÍ PREDIKCE'),success:lcopy('HIT RATE','ÚSPEŠNOSŤ','ÚSPĚŠNOST'),avg_odds:lcopy('AVERAGE ODDS','PRIEMERNÝ KURZ','PRŮMĚRNÝ KURZ'),roi:'ROI',units:'YIELD'}[metric];
     if(metric==='today_picks')return {label,value:hbCache?String(Number(hbCache.total)||0):'—',note:''};
-    const field={success:'hit',settled:'n',avg_odds:'avg',roi:'roi',units:'profit'}[metric];
+    const field={success:'hit',avg_odds:'avg',roi:'roi',units:'profit'}[metric];
     const days=hbResultsCache?.hours?Math.ceil(hbResultsCache.hours/24):0,cap=v=>days&&(v==='all'||Number(v)>days)?String(days):v;
     const verified=state.ui?.dashboard?.handball_hub?.verified_yield===true;
-    const best=[...new Set((period==='auto'?TT_KPI_DAYS:[period]).map(cap))].map(v=>({v,m:hbSummary(verified?sportResultsRows(hbVisibleCards(),{window:v,membership:accountPlan(),offer:'all'},hbPeriod,hbRule,true):hbPeriod(v))})).filter(x=>verified&&!['success','settled'].includes(metric)?x.m.priced:x.m.n).sort((a,b)=>b.m[field]-a.m[field])[0];
+    const best=[...new Set((period==='auto'?TT_KPI_DAYS:[period]).map(cap))].map(v=>({v,m:hbSummary(verified?sportResultsRows(hbVisibleCards(),{window:v,membership:accountPlan(),offer:'all'},hbPeriod,hbRule,true):hbPeriod(v))})).filter(x=>verified&&metric!=='success'?x.m.priced:x.m.n).sort((a,b)=>b.m[field]-a.m[field])[0];
     if(!best)return {label,value:'—',note:''};
     const {m,v}=best,sign=x=>x>0?'+':'';
-    const value={success:(100*m.hit).toFixed(1)+'%',settled:String(m.n),avg_odds:Number(m.avg).toFixed(2),roi:sign(m.roi)+(100*m.roi).toFixed(1)+'%',units:sign(m.profit)+m.profit.toFixed(2)+'u'}[metric];
+    const value={success:(100*m.hit).toFixed(1)+'%',avg_odds:Number(m.avg).toFixed(2),roi:sign(m.roi)+(100*m.roi).toFixed(1)+'%',units:sign(m.profit)+m.profit.toFixed(2)+'u'}[metric];
     return {label,value,note:caption?ttKpiLabel(v):''};
   }
   // Ž marks women; the id is ours (hbt_feed.py in HBT).
@@ -6929,13 +6930,13 @@
     const slots=hbKpiCards().map((card,i)=>{
       const view=hbKpiValue(card),periods=card.metric==='today_picks'?['today']:['auto',...TT_KPI_DAYS],off=i===3&&!fourth;
       return `<div class="admin-dashboard-slot${off?' is-hidden-public':''}" data-admin-hb-slot="${i}"><strong>Karta ${i+1}${off?' · skrytá na stránke':''}</strong>
-        <label><span>Ukazovateľ</span><select data-admin-hb="kpi-metric" data-admin-hb-index="${i}">${Object.entries(HB_KPI_METRICS).map(([id,label])=>`<option value="${id}"${id===card.metric?' selected':''}>${escapeHtml(hbHub().verified_yield===true?label.replace(/ TOP/g,''):label)}</option>`).join('')}</select></label>
+        <label><span>Ukazovateľ</span><select data-admin-hb="kpi-metric" data-admin-hb-index="${i}">${Object.entries(TT_KPI_METRICS).map(([id,label])=>`<option value="${id}"${id===card.metric?' selected':''}>${escapeHtml(label)}</option>`).join('')}</select></label>
         <div class="admin-dashboard-period-field"><label><span>Obdobie</span><select data-admin-hb="kpi-period" data-admin-hb-index="${i}" ${periods.length===1?'disabled':''}>${periods.map(v=>`<option value="${v}"${v===card.period?' selected':''}>${escapeHtml(names[v]||v+' dní')}</option>`).join('')}</select></label>
         <label class="admin-kpi-period-toggle"><input type="checkbox" data-admin-hb="kpi-caption" data-admin-hb-index="${i}" ${card.caption?'checked':''}> Zobraziť obdobie pod kartou</label></div>
         <div class="admin-dashboard-slot-preview" aria-live="polite"><span>Náhľad hodnoty</span><strong>${escapeHtml(view.value)}</strong>${view.note?`<small>${escapeHtml(view.note)}</small>`:''}</div></div>`;
     }).join('');
     return `<section class="admin-ux-section admin-dashboard-setting"><div class="admin-detail-access-card admin-dashboard-setting-card">
-      <header><div><small>STRÁNKA #HANDBALL</small><h3>KPI hádzanej</h3><p>${hbHub().verified_yield===true?'KPI z povolených vydaných kategórií; ROI a Yield iba s platným kurzom.':'Karty nad ponukou hádzanej. Úspešnosť a počet sú z vyhodnotených víťazov, kurz, ROI a Yield iba z karty TOP.'}</p></div></header>
+      <header><div><small>STRÁNKA #HANDBALL</small><h3>KPI hádzanej</h3><p>${hbHub().verified_yield===true?'KPI z povolených vydaných kategórií; ROI a Yield iba s platným kurzom.':'Rovnaké ukazovatele ako stolný tenis. Počítajú sa iba z vyhodnotených tipov hádzanej na karte TOP; kurz, ROI a Yield iba z tipov s kurzom.'}</p></div></header>
       <div class="admin-dashboard-kpi-switches"><label class="admin-inline-check"><input type="checkbox" data-admin-hb="kpi-fourth" ${fourth?'checked':''}> Zobraziť štvrtú kartu (PC aj mobil)</label><label class="admin-inline-check"><input type="checkbox" data-admin-hb="verified-yield" ${hbHub().verified_yield===true?'checked':''}> Započítať YIELD z overených kurzov</label></div>
       <div class="admin-dashboard-slot-list">${slots}</div>
       <small class="admin-detail-help">Level s kratšou históriou výsledkov vidí hodnotu za svoje obdobie. Level bez prístupu k výsledkom vidí pomlčku. Zmeny sú live až po Publikovať.</small></div></section>`;

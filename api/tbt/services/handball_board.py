@@ -13,7 +13,7 @@ from .tt_board import BOOKS, ISSUER, KEEP_DAYS, KPI_DAYS, MAX_DAILY, PLANS, bett
 AUDIENCE = "blinq-hbt-board-v1"
 PICKS = ("winner", "daily", "goals")     # surest winners, priced TOP, total goals
 CARDS = (*PICKS, "results")
-KPI_METRICS = ("today_picks", "success", "settled", "avg_odds", "roi", "units")
+KPI_METRICS = ("today_picks", "success", "settled", "avg_odds", "roi", "units")  # "settled": no longer offered, still in saved settings
 LEAGUE = re.compile(r"[a-z0-9-]{2,40}")
 BLOB = "hbt/board-v1.json"
 
