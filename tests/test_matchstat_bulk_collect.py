@@ -339,6 +339,23 @@ def test_calls_left_by_the_current_season_go_to_the_previous_one(tmp_path):
     assert {y: v["requests"] for y, v in rep["seasons"].items()} == {"2027": 1, "2026": 0}
 
 
+def test_finished_season_closes_only_after_its_end(tmp_path):
+    import json
+    raw, out, hist, past = _season_inputs(tmp_path)
+    for seen, today, asked in (("2026-12-16", "2026-12-31", 1), ("2026-12-31", "2027-01-10", 0),
+                               ("2026-12-31", "2027-01-15", 1), ("2027-01-01", "2027-03-01", 0)):
+        c = m.Client("k", 10, 1, http=H([R(200, past)] * asked), sleep=lambda s: None)
+        rep = m.run_players(c, {"players": {"wta:11:2026": seen}}, out, 2026, raw, hist, today)
+        assert rep["requests"] == asked, (seen, today)
+    # Never asked first, although the other player has the same gap and the lower ID.
+    (raw / "draws-wta-2-2026.json").write_text(json.dumps({"singles": [
+        {"player1": {"id": 33, "name": "Anna Gap"}, "player2": {"id": 22, "name": "Cleo Full"}}]}))
+    state = {"players": {"wta:11:2026": "2026-12-20"}}
+    c = m.Client("k", 1, 0, http=H([R(200, past)]), sleep=lambda s: None)
+    m.run_players(c, state, out, 2026, raw, hist, "2027-01-20")
+    assert state["players"] == {"wta:11:2026": "2026-12-20", "wta:33:2026": "2027-01-20"}
+
+
 def test_previous_season_gets_nothing_without_calls_or_history(tmp_path):
     raw, out, hist, past = _season_inputs(tmp_path)
     c = m.Client("k", 10, 1, http=H([R(429, {})]), sleep=lambda s: None)

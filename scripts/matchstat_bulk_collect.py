@@ -423,8 +423,9 @@ def run_players(client, state, out_dir, year, raw_dir, history_path, today):
     miss = _missing_by_name(history_path, keys)
     seen = state.setdefault("players", {})
     cutoff = (dt.date.fromisoformat(today) - dt.timedelta(days=REFRESH_DAYS)).isoformat()
-    # A finished season does not change any more: one answer from its last weeks or later is enough.
-    cutoff = min(cutoff, f"{year}-12-15")
+    # A finished season does not change any more: one answer from after its end is final.
+    cutoff = min(cutoff, f"{year + 1}-01-01")
+    finished = today > f"{year}-12-31"
     ranked = []
     for (tour, pid), name in pool.items():
         last = seen.get(f"{tour}:{pid}:{year}", "")
@@ -432,12 +433,13 @@ def run_players(client, state, out_dir, year, raw_dir, history_path, today):
             continue
         score = max((miss.get((tour, k), 0) for k in keys(name)), default=0)
         if score > 0:
-            ranked.append((-score, pid, tour))
+            # In a finished season the players never asked come before a last look at the others.
+            ranked.append((finished and bool(last), -score, pid, tour))
     ranked.sort()
     report = {"strategy": "players", "pool": len(pool), "candidates": len(ranked),
               "players": 0, "matches_with_stats": 0}
     try:
-        for _, pid, tour in ranked:
+        for _, _, pid, tour in ranked:
             params = dict(PAST_PARAMS, filter=f"GameYear:{year};PlayerGroup:singles")
             payload = client.get("past-matches", f"/{tour}/player/past-matches/{pid}", params)
             seen[f"{tour}:{pid}:{year}"] = today
