@@ -1,0 +1,5 @@
+# Yield auto history collection to queued and scheduled prediction runs
+
+Draft only. The auto collector checks pending and running data jobs, including the advisory writer wait, before acquisition and again after the atomic create. Unknown status defers collection. The shared writer implementation and refresh wait remain unchanged. The collector drains through the normal quota-stop checkpoint and readback. The existing always step verifies ownership before release.
+
+Offline tests cover a queued second fill, delayed dispatch, both DST transitions, a partial upload failure, ownership and independent readback after an early stop. Modelled on-time hourly opportunities change from 22 to 17 on ordinary days assuming morning confirmation. Provider volume and actual lock duration are unverified. Any data mode can defer a fill. Polling, GitHub visibility and slow checkpoints can add latency. A crashed runner may leave a lock requiring inspection. Never force release. Revert this patch to restore previous admission.

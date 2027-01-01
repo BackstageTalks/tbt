@@ -997,7 +997,21 @@ def main():
     guard_extras_yield = extras_yield_guard_enabled(
         mode=args.mode, publish=args.publish, hourly_phase=hourly_phase,
     )
-    provider = RapidTennisClient(request_budget=None)
+    if auto and os.getenv("BLINQ_CDB_PRIORITY_GUARD") == "1":
+        from cdb_fill_priority import RefreshGuard
+
+        class CooperativeClient(RapidTennisClient):
+            def __init__(self, **kwargs):
+                super().__init__(**kwargs)
+                self.refresh_guard = RefreshGuard()
+
+            def _throttle(self):
+                super()._throttle()
+                self.refresh_guard.check()
+
+        provider = CooperativeClient(request_budget=None)
+    else:
+        provider = RapidTennisClient(request_budget=None)
     if hourly_phase in {"primary", "historical", "fallback"} or guard_extras_yield:
         from tbt.services.hourly_http_metrics import HourlyHttpMetrics
 
@@ -1398,6 +1412,8 @@ def main():
                     if processed % (250 if args.targeted_statistics else 50) == 0:
                         checkpoint(changed, True)
                         changed.clear()
+                if getattr(provider, "refresh_guard", None) is not None:
+                    provider.refresh_guard.check()  # completed cache rows also reach the checkpoint
                 # Only the scheduled, adaptive high-yield statistics route can
                 # pause on cross-tour evidence of near-universal paid misses.
                 # Record the already-processed row before stopping. The normal
