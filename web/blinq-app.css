@@ -12585,7 +12585,22 @@ body#blinqPremium .hub-tournament-pro .hub-tournament-logo > img[data-tournament
   position:absolute!important;
   inset:0!important;
   margin:auto!important;
-  width:88%!important;
-  height:88%!important;
-  border-radius:20%;
+  width:100%!important;
+  height:100%!important;
+  padding:0!important;
+  border-radius:inherit!important;
+}
+
+/* Keep the TT country flag and code on one centered baseline. */
+body#blinqPremium :is([data-tt-rank],[data-tt-result]) .hub-tournament-copy small > span:has(> .country-flag){
+  display:inline-flex!important; align-items:center!important; gap:5px!important;
+  height:18px!important; padding:0 6px!important; line-height:1!important;
+}
+body#blinqPremium :is([data-tt-rank],[data-tt-result]) .hub-tournament-copy small .country-flag{
+  display:inline-flex!important; align-items:center!important; justify-content:center!important;
+  width:15px!important; height:10px!important; padding:0!important; margin:0!important;
+  border:0!important; border-radius:2px!important; transform:none!important;
+}
+body#blinqPremium :is([data-tt-rank],[data-tt-result]) .hub-tournament-copy small img[data-flag-image]:not([hidden]){
+  display:block!important; width:100%!important; height:100%!important; object-fit:cover!important;
 }

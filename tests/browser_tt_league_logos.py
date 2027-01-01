@@ -72,10 +72,11 @@ def verify_rows(page, cells, *, broken=False, results=False):
         elif filename:
             img.scroll_into_view_if_needed()
             img.evaluate("el => el.decode()")
+            assert img.evaluate("el => getComputedStyle(el).padding") == "0px"
             frame, logo = badge.bounding_box(), img.bounding_box()
             for axis, size in (("x", "width"), ("y", "height")):
                 gap = frame[size] - logo[size]
-                assert 0 <= gap <= frame[size] * .25, (frame, logo)
+                assert 0 <= gap <= 2.1, (frame, logo)
                 assert abs(logo[axis] - frame[axis] - gap / 2) <= 1, (frame, logo)
             assert img.get_attribute("src") == ASSETS + filename
             assert img.get_attribute("alt") == ""
