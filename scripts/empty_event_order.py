@@ -20,6 +20,8 @@ MONTH_MISSES = 40  # The same for a whole level in one month.
 PROBE = 20  # Deferred matches asked per run while none of them has statistics.
 SETTLED_AFTER = timedelta(days=7)  # Fresh matches may still receive statistics.
 EMPTY = "empty_whole_match_statistics"
+# Internal generator marker: no match, no provider request, no cohort accounting.
+TARGET_FALLBACK_BOUNDARY = object()
 
 
 def priority_year(now, configured=None):
@@ -74,7 +76,12 @@ def _groups(match):
 
 class EmptyEventOrder:
     def __init__(self, candidates, stored, now, *, diverse_night_probe=False, stop_empty_day=False,
-                 preferred_year=None):
+                 preferred_year=None, target_regular_floor=None):
+        self.target_regular_floor = target_regular_floor
+        self.target_discovery_before_fallback = False
+        self.is_deferred_trial = False
+        self._probe_all_empty = True
+        self._probe_prefix_min = None
         self.candidates = candidates
         self.settled_before = now - SETTLED_AFTER
         self.hits, self.misses = defaultdict(int), defaultdict(int)
@@ -144,6 +151,7 @@ class EmptyEventOrder:
         return {
             "eligible_complete": self.eligible_cohort_counts_complete,
             "ordinary_scan_complete": self.ordinary_scan_complete,
+            "target_discovery_before_fallback": self.target_discovery_before_fallback,
             "probe_pool_classification_complete": self.probe_pool_classification_complete,
             "by_utc_year_tour_lane": {
                 key: {field: counts[field] for field in fields}
@@ -183,9 +191,39 @@ class EmptyEventOrder:
             target.append(cohort)
         return [preferred_regular, regular, preferred_itf, itf]
 
+    def _target_regular(self, match):
+        return (self.target_regular_floor is not None
+                and not match_is_itf_like(match)
+                and utc_year(match) >= self.target_regular_floor)
+
     def __iter__(self):
         later = []
+        fallback = False
         for match in self.candidates:
+            if match is TARGET_FALLBACK_BOUNDARY:
+                if self.target_regular_floor is None or fallback:
+                    raise ValueError("Unexpected target fallback boundary")
+                fallback = True
+                if later:
+                    self.target_discovery_before_fallback = True
+                    yield from self._discover(later, PROBE)
+                    later = []
+                continue
+            if self.target_regular_floor is not None:
+                target = self._target_regular(match)
+                if target and fallback:
+                    raise ValueError("Target regular queue must precede fallback")
+                if not target and not fallback:
+                    # Lazy paid-order generators must emit an explicit marker
+                    # BEFORE they suspend at a fallback candidate. Lists have
+                    # no request-counter suspension and may infer the boundary.
+                    if not isinstance(self.candidates, (list, tuple)):
+                        raise ValueError("Missing target fallback boundary")
+                    fallback = True
+                    if later:
+                        self.target_discovery_before_fallback = True
+                        yield from self._discover(later, PROBE)
+                        later = []
             if not self.eligible_cohort_counts_complete:
                 self._count_cohort(match, "eligible")
             self._count_cohort(match, "scanned")
@@ -194,12 +232,21 @@ class EmptyEventOrder:
                 self.deferred += 1
                 self._count_cohort(match, "deferred")
                 continue
+            self.is_deferred_trial = False
             yield match
             self._learn(match)
         self.ordinary_scan_complete = True
+        # Share the same run-wide discovery allowance with the earlier lane.
+        # An empty prefix stop is honored for the entire run, not reset.
+        remaining = 0 if self.empty_prefix_stop else max(0, PROBE - self.probe_yielded)
+        yield from self._discover(later, remaining)
+
+    def _discover(self, later, allowance):
         # Spread the fixed discovery budget across event days. A positive
         # response only releases its own tour/event/draw/day, never a month.
         groups = defaultdict(deque)
+        previous_cooling = self.cooldown_held
+        previous_siblings = self.skipped_same_day
         for match in later:
             day = _groups(match)[0][0]
             if self.policy and day in self.cooling and self.misses[day] >= 3 and not self.hits[day]:
@@ -208,16 +255,23 @@ class EmptyEventOrder:
                 continue
             groups[day].append(match)
             self._count_cohort(match, "prior_empty_probe_eligible")
-        self.probe_pool_classification_complete = True
         if self.ordinary_scan_complete:
+            self.probe_pool_classification_complete = True
             self.eligible_cohort_counts_complete = True
         rotations = self._probe_rotations(groups)
         recovered = []
         # Sample at least a quarter of the discovery allowance and cover
         # the first regular cohort rotation before stopping on pure misses.
-        prefix = max(PROBE // 4, len(next((r for r in rotations if r), ())))
-        all_empty = True
-        for _ in range(PROBE):
+        if any(rotations) and self._probe_prefix_min is None:
+            self._probe_prefix_min = max(PROBE // 4, len(next(r for r in rotations if r)))
+        # The first tranche may have exactly enough empty days to satisfy the
+        # prefix but no remaining rotations. A later tranche must not reset it.
+        if (allowance and any(rotations) and self.stop_empty_day
+                and self._probe_all_empty and self._probe_prefix_min is not None
+                and self.probe_yielded >= self._probe_prefix_min):
+            self.empty_prefix_stop = True
+            allowance = 0
+        for _ in range(allowance):
             rotation = next((rotation for rotation in rotations if rotation), None)
             if rotation is None:
                 break
@@ -233,11 +287,12 @@ class EmptyEventOrder:
             if self.diverse_night_probe:
                 tour, year = self._probe_cohort(match)
                 self.discovery_yielded_by_cohort[f"{tour}:{year}"] += 1
+            self.is_deferred_trial = True
             yield match
             answer = _answer(match)
             # A skipped lookup can leave an old empty marker unchanged.
             fresh_empty = answer is False and old_empty != match.provider_payload["_tbt_statistics"]
-            all_empty = all_empty and fresh_empty
+            self._probe_all_empty = self._probe_all_empty and fresh_empty
             if before is not True and answer is True:
                 recovered.append(rows)
             elif rows and self.stop_empty_day and fresh_empty:
@@ -248,15 +303,17 @@ class EmptyEventOrder:
                 cohort.append(rows)
             if cohort:
                 rotation.append(cohort)
-            if (self.stop_empty_day and all_empty and prefix <= self.deferred_asked < PROBE
+            if (self.stop_empty_day and self._probe_all_empty
+                    and self._probe_prefix_min <= self.probe_yielded < PROBE
                     and any(rotations)):
                 self.empty_prefix_stop = True
                 break
-        self.not_asked = self.cooldown_held + self.skipped_same_day + sum(len(rows) for rotation in rotations
+        self.not_asked += (self.cooldown_held - previous_cooling) + (self.skipped_same_day - previous_siblings) + sum(len(rows) for rotation in rotations
                              for cohort in rotation for rows in cohort)
         for rows in recovered:
             for match in rows:
                 self.deferred_asked += 1
                 self.recovered_yielded += 1
                 self._count_cohort(match, "recovered_yielded")
+                self.is_deferred_trial = True
                 yield match

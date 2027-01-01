@@ -126,6 +126,7 @@ jobs:
       GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       TBT_DATA_REPOSITORY: BackstageTalks/tbt-data
       BLINQ_CDB_FILL_AUTO: '1'
+      BLINQ_CDB_TARGET_REGULAR_FIRST: ${{ vars.BLINQ_CDB_TARGET_REGULAR_FIRST }}
       CDB_API_PRO_YIELD_DISABLED: ${{ vars.CDB_API_PRO_YIELD_DISABLED }}
       BLINQ_HISTORY_BACKFILL_NOW: ${{ inputs.backfill_now && 'true' || 'false' }}
       BLINQ_SHARED_API_BUDGET_URL: ${{ vars.BLINQ_API_BUDGET_RESERVE_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net/api/v1/internal/api-budget/reserve' }}

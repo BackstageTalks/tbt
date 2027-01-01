@@ -28,7 +28,11 @@ year_assignment = next(
         and target.id == "selected_year" for target in node.targets)
     and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name)
     and node.value.func.id == "selected_priority_year")
-order_source = compile(ast.Module(body=[year_assignment, constructor], type_ignores=[]),
+target_assignment = next(
+    node for node in ast.walk(tree)
+    if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name)
+        and target.id == "target_floor" for target in node.targets))
+order_source = compile(ast.Module(body=[year_assignment, target_assignment, constructor], type_ignores=[]),
                        "<downloader order construction>", "exec")
 # Execute the actual caller predicate (not a test-only lambda). Its only
 # dependency is the real tour classifier.
@@ -78,6 +82,7 @@ def run(rows,utc='2026-12-25T20:30:00+00:00',confirmed=True,explicit=False,night
  with pytest.MonkeyPatch.context() as environment:
   environment.setenv('BLINQ_HISTORY_BACKFILL_NOW', 'true' if explicit else 'false')
   environment.delenv('BLINQ_CDB_PRIORITY_YEAR', raising=False)
+  environment.delenv('BLINQ_CDB_TARGET_REGULAR_FIRST', raising=False)
   environment.setenv('BLINQ_API_AUTOFILL_STOP_AT_UTC', qm.daytime_history_cutoff(instant).isoformat())
   environment.setenv('BLINQ_CDB_FILL_MORNING_CONFIRMED', 'true' if confirmed else 'false')
   order=exact_order(rows,witness if stored is None else stored,instant)
@@ -258,3 +263,21 @@ def test_simulated_handover_restores_environment(monkeypatch, existing, failure)
             checkpoint_error=failure)
     assert g.get("error") == ("RuntimeError" if failure else None)
     assert all(os.environ.get(key) == existing for key in keys)
+
+
+def test_exact_target_order_opt_in_isolated_from_explicit_backfill_and_child(monkeypatch):
+    instant = datetime.fromisoformat("2027-01-01T13:00:00+00:00")
+    for key in ("BLINQ_CDB_PRIORITY_YEAR","BLINQ_HISTORY_BACKFILL_NOW","NIGHT_FOLLOWUP_CLAIM",
+                "BLINQ_CDB_TARGET_REGULAR_FIRST"):
+        monkeypatch.delenv(key,raising=False)
+    assert exact_order([],[],instant).target_regular_floor is None
+    monkeypatch.setenv("BLINQ_CDB_TARGET_REGULAR_FIRST","on")
+    assert exact_order([],[],instant).target_regular_floor == 2020
+    monkeypatch.setenv("BLINQ_CDB_PRIORITY_YEAR","2019")
+    assert exact_order([],[],instant).target_regular_floor is None
+    monkeypatch.delenv("BLINQ_CDB_PRIORITY_YEAR")
+    monkeypatch.setenv("BLINQ_HISTORY_BACKFILL_NOW","true")
+    assert exact_order([],[],instant).target_regular_floor is None
+    monkeypatch.delenv("BLINQ_HISTORY_BACKFILL_NOW")
+    monkeypatch.setenv("NIGHT_FOLLOWUP_CLAIM","child")
+    assert exact_order([],[],instant).target_regular_floor is None

@@ -419,3 +419,120 @@ def test_cohort_diagnostics_partial_scan_is_explicit_and_year_is_utc(match_facto
     assert cohorts["2026:wta:regular"]["scanned"] == 0
     assert sum(c["prior_empty_probe_eligible"] for c in cohorts.values()) == 0
     iterator.close()
+
+
+def test_target_regular_discovery_precedes_productive_old_itf_and_shares_cap(match_factory):
+    target = [_night_row(match_factory, f"target{i}", "atp", 2021, f"target{i}") for i in range(25)]
+    productive = [_match(match_factory, f"old{i}", when=datetime(2019, 8, 1, 12, tzinfo=timezone.utc),
+                         event="old") for i in range(30)]
+    fallback_deferred = [_match(match_factory, f"old-deferred{i}", when=datetime(2019, 9, 2, 12, tzinfo=timezone.utc),
+                                event=f"old-deferred{i}") for i in range(30)]
+    stored = [replace(m, match_id=f"{m.match_id}-s{j}", provider_payload=_answered(False))
+              for m in target + fallback_deferred for j in range(2)]
+    rows = target + productive + fallback_deferred
+    answers = {m.match_id: m in productive for m in rows}
+    baseline = EmptyEventOrder(rows, stored, NOW, diverse_night_probe=True, preferred_year=2026)
+    assert next(iter(baseline)).match_id == "old0"
+    order = EmptyEventOrder(rows, stored, NOW, diverse_night_probe=True,
+                            preferred_year=2026, target_regular_floor=2020)
+    asked = []
+    for m in order:
+        asked.append(m.match_id)
+        assert order.is_deferred_trial is (m in target)
+        m.provider_payload = _answered(answers[m.match_id])
+    assert asked[:PROBE] == [m.match_id for m in target[:PROBE]]
+    assert asked[PROBE:] == [m.match_id for m in productive]
+    assert len(asked) == len(set(asked))
+    assert order.probe_yielded == PROBE and order.not_asked == 35
+    assert order.target_discovery_before_fallback
+
+
+def test_target_regular_probe_respects_cooling_and_exact_day_recovery(match_factory):
+    target = [_night_row(match_factory, f"target{i}", "atp", 2021, "target") for i in range(4)]
+    cool = _night_row(match_factory, "cool", "atp", 2022, "cool")
+    old = _match(match_factory, "old", when=datetime(2019,8,1,12,tzinfo=timezone.utc), event="old")
+    stored = [replace(target[0], match_id=f"target-s{i}", provider_payload=_answered(False))
+              for i in range(2)]
+    for i in range(3):
+        m = replace(cool, match_id=f"cool-s{i}", provider_payload=_answered(False))
+        m.provider_payload["_tbt_statistics"]["fetched_at"] = (NOW-timedelta(days=1)).isoformat()
+        stored.append(m)
+    order = EmptyEventOrder([*target,cool,old],stored,NOW,diverse_night_probe=True,
+                            stop_empty_day=True,preferred_year=2026,target_regular_floor=2020)
+    order.policy = object()
+    asked = _ask(order, {m.match_id:True for m in [*target,cool,old]})
+    assert asked == [*[m.match_id for m in target], "old"]
+    assert order.probe_yielded == 1 and order.recovered_yielded == 3 and order.cooldown_held == 1
+
+
+def test_target_regular_queue_priority_preserves_selected_season_and_live_order(match_factory):
+    from scripts.download_tennis_history import auto_statistics_order
+    live = _night_row(match_factory,"live","atp",2026,"live")
+    live = replace(live,scheduled_at=NOW-timedelta(days=1))
+    recent = _night_row(match_factory,"recent","wta",2026,"recent")
+    target = _night_row(match_factory,"target","atp",2020,"target")
+    old = _night_row(match_factory,"old","atp",2019,"old")
+    old = replace(old,player1_id="active")
+    itf = _match(match_factory,"itf")
+    rows=[old,itf,target,recent,live]
+    ordinary=list(auto_statistics_order(rows,{"active"},NOW,preferred_year=2026))
+    assert ordinary.index(old)<ordinary.index(target)
+    result=list(auto_statistics_order(rows,{"active"},NOW,preferred_year=2026,target_regular_floor=2020))
+    assert [m.match_id for m in result]==["live","recent","target","old","itf"]
+
+
+def test_target_boundary_does_not_charge_probe_spend_to_first_fallback_tour(match_factory):
+    from scripts.download_tennis_history import auto_statistics_order
+    target = [_night_row(match_factory,f"target{i}","atp",2021,f"target{i}") for i in range(5)]
+    older = [_night_row(match_factory,f"{tour}{i}",tour,2019,f"{tour}{i}")
+             for tour in ("atp","wta") for i in range(3)]
+    stored = [replace(m, match_id=f"{m.match_id}-s{j}", provider_payload=_answered(False))
+              for m in target for j in range(2)]
+    count = 0
+    queue = auto_statistics_order(target+older,set(),NOW,request_count=lambda:count,
+                                  preferred_year=2026,target_regular_floor=2020,emit_target_boundary=True)
+    order = EmptyEventOrder(queue,stored,NOW,diverse_night_probe=True,
+                            preferred_year=2026,target_regular_floor=2020)
+    asked=[]
+    for m in order:
+        count += 1
+        asked.append(m.match_id)
+        m.provider_payload=_answered(True)
+    assert asked[:5]==[m.match_id for m in target]
+    assert asked[5:]==["atp0","wta0","atp1","wta1","atp2","wta2"]
+    assert order.probe_yielded==5 and count==11
+
+
+def test_target_five_empty_distinct_days_stop_entire_run_discovery(match_factory):
+    target = [_night_row(match_factory,f"target{i}","atp",2021,f"target{i}") for i in range(5)]
+    fallback = [_night_row(match_factory,f"old{i}","atp",2019,f"old{i}") for i in range(10)]
+    stored = [replace(m,match_id=f"{m.match_id}-s{j}",provider_payload=_answered(False))
+              for m in target+fallback for j in range(2)]
+    order=EmptyEventOrder(target+fallback,stored,NOW,diverse_night_probe=True,
+                          stop_empty_day=True,preferred_year=2026,target_regular_floor=2020)
+    asked=_ask(order,{m.match_id:False for m in target+fallback})
+    assert asked==[m.match_id for m in target]
+    assert order.probe_yielded==5 and order.empty_prefix_stop and order.not_asked==10
+
+
+def test_target_positive_probe_prevents_fallback_empty_prefix_reset(match_factory):
+    target = [_night_row(match_factory,"target","atp",2021,"target")]
+    fallback = [_night_row(match_factory,f"old{i}","atp",2019,f"old{i}") for i in range(25)]
+    stored = [replace(m,match_id=f"{m.match_id}-s{j}",provider_payload=_answered(False))
+              for m in target+fallback for j in range(2)]
+    order=EmptyEventOrder(target+fallback,stored,NOW,diverse_night_probe=True,
+                          stop_empty_day=True,preferred_year=2026,target_regular_floor=2020)
+    asked=_ask(order,{m.match_id:m in target for m in target+fallback})
+    assert asked==["target",*[m.match_id for m in fallback[:PROBE-1]]]
+    assert order.probe_yielded==PROBE and not order.empty_prefix_stop and order.not_asked==6
+
+
+def test_lazy_target_queue_without_boundary_fails_before_fallback(match_factory):
+    import unittest
+    target=_night_row(match_factory,"target","atp",2021,"target")
+    fallback=_night_row(match_factory,"fallback","atp",2019,"fallback")
+    stored=[replace(target,match_id=f"stored{i}",provider_payload=_answered(False)) for i in range(2)]
+    order=EmptyEventOrder(iter([target,fallback]),stored,NOW,target_regular_floor=2020)
+    with unittest.TestCase().assertRaisesRegex(ValueError,"Missing target fallback boundary"):
+        next(iter(order))
+    assert order.probe_yielded==0
