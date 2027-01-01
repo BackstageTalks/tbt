@@ -133,6 +133,7 @@ from tbt.services.admin_storage import _table as _reminder_table
 from tbt.services.ops_storage import record_system_event, list_system_events
 from tbt.services.feed import read_feed, read_serving_source_cached, visible_feed, serving_artifact_readback, _row_betting_day
 from tbt.services.ace_winner_bridge import with_issued_ace_leader_signals
+from tbt.services.ace_market_price import offer_with_real_ace_prices
 from tbt.services.most_aces_pricing import annotate_most_aces_offer
 from tbt.services.issued_authority import (
     filter_unissued_offers, load_authority, persist_authority, validate_authority,
@@ -2033,6 +2034,7 @@ def _build_authorized_feed_payload(req, *, bootstrap=False, results_only=False):
             # Display their frozen pre-match ball signal without inventing an issuance.
             source_feed = with_issued_ace_leader_signals(source_feed)
             source_feed = annotate_most_aces_offer(source_feed)
+            source_feed = offer_with_real_ace_prices(source_feed)
             trace_stage("aces_projection")
             support_reads = overlays_future.result()
             trace_stage("support_reads")

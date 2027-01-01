@@ -44,15 +44,14 @@ assert.equal(context.localAceOuModelBand({...template,odds:2}),null);
 const display=context.projectionOddsHtml(template);
 assert(!display.includes('O 9.5 / U 12.5'));
 assert(!display.includes('MODELOVÉ PÁSMO'));
-assert(display.includes('Bez O/U kurzu'));
+assert.equal(display,'');
 const local={...template,price_contract:'player_total_ou',local_ou_line_basis:'model_projection_min_gt_1_ace_v2',market_line:9.5,ou_side:'over'};
 const saved=JSON.stringify(local);
 const localDisplay=context.projectionOddsHtml(local);
-assert(localDisplay.includes(context.stableAceDisplayOdds(local).toFixed(2)));
-assert(localDisplay.includes('BlinQ kurz'));
+assert.equal(localDisplay,'','an own number never stands in for odds');
 assert.equal(JSON.stringify(local),saved);
 for(const change of [{market_line:10.5},{ou_side:'under'},{selection_id:'wrong'},{betting:{selection_id:'wrong'}},{betting:{selection_id:'hurkacz',odds:1.75}},{player1:{id:'hurkacz',name:'Duplicate'}},{player1:{}},{provider_id:2},{odds_source:'propline'},{odds_bookmaker:'Book'},{odds_contract_version:'ace_df_real_api_v1'},{local_ou_line_basis:'bad'},{odds:2},{price_status:'priced_projection'}]) {
-  assert(context.projectionOddsHtml({...local,...change}).includes('Bez O/U kurzu'));
+  assert.equal(context.projectionOddsHtml({...local,...change}),'');
 }
 assert(!display.includes('1.80'), 'No fictional bookmaker price for local O/U envelope');
 const offered={...template,price_status:'priced_projection',
@@ -73,7 +72,7 @@ const detailStart=source.indexOf('  function aceProjectionDetailHtml(');
 const detailEnd=source.indexOf('  function openAceProjection(',detailStart);
 vm.runInContext(source.slice(detailStart,detailEnd),context);
 const detail=context.aceProjectionDetailHtml(local);
-assert(detail.includes('BlinQ kurz')&&detail.includes('Modelové pásmo (nie kurz bookmakera)')&&detail.includes('O 9.5 / U 12.5'));
+assert(!detail.includes('BlinQ kurz')&&detail.includes('Modelové pásmo (nie kurz bookmakera)')&&detail.includes('O 9.5 / U 12.5'));
 assert(detail.includes('Modelová hranica')&&!detail.includes('Hranica trhu'));
 const providerDetail=context.aceProjectionDetailHtml(offered);
 assert(providerDetail.includes('1.91')&&!providerDetail.includes('BlinQ kurz')&&!providerDetail.includes('Modelové pásmo'));

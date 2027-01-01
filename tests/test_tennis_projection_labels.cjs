@@ -8,7 +8,6 @@ function harness(flag){
   const lcopy=(en,sk,cz)=>sk;
   const publicText=x=>x;
   const escapeHtml=x=>x.replaceAll('<','&lt;').replaceAll('>','&gt;');
-  const localAceOfferDisplayPrice=r=>r.localLine?{}:null;
   const localAceOuModelBand=r=>r.localBand?{}:null;
   const verifiedFrozenMostAcesLocalOdds=r=>r.verifiedLocal?1.59:NaN;
   const authenticAceWinnerProjection=r=>r.ownProjection===true;
@@ -30,7 +29,7 @@ test('three-way draw loses, no local price label',()=>{
 });
 test('only proven local price or model line gets disclaimer',()=>{
   const labels=harness(true);
-  for(const field of ['localLine','localBand','ownProjection','verifiedLocal'])
+  for(const field of ['localBand','ownProjection','verifiedLocal'])
     assert.match(labels({market:'aces',[field]:true}),/Štatistická predikcia/);
   assert.equal(labels({market:'aces',odds:1.55}),'');
   assert.equal(labels({market:'match_winner',odds:1.55}),'');

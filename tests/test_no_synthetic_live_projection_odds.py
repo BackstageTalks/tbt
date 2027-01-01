@@ -71,10 +71,13 @@ const invalid={...ace,selection_id:'third-player'};
 const context={
   state:{feed:{ace_picks:[ace,df,stale,invalid],sg_picks:[sg]}},
   stableAceDisplayOdds:()=>1.67,
+  aceWithoutMarketOdds:r=>r.market==='aces'&&r.odds==null,
   authenticLiveProjection:r=>r.price_status==='priced_projection'&&Number(r.odds)>1.5,
 };
 vm.createContext(context);
 vm.runInContext(app.slice(start,end),context);
+assert.equal(context.marketRows('ace').length,0,'aces without a real price are not offered');
+context.state.feed.ace_picks.push({...ace,odds:1.8,price_status:'priced_projection'});
 assert.equal(context.marketRows('ace').length,1);
 assert.equal(context.marketRows('sg').length,0);
 assert.equal(context.marketRows('ace')[0].event_id,'a100');
