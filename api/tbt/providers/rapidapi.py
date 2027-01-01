@@ -376,7 +376,7 @@ class RapidTennisClient:
 
                 received_at = time.time() if with_receipt else None
                 status = response.status_code
-                from .quota_sample import observe
+                from .quota_sample import observe, record_history_header
                 observe(self.cfg.rapidapi_host, response)
                 result = "empty" if status in {200, 204} else "http"
                 usage_outcome = ("empty" if status == 204 else
@@ -385,6 +385,7 @@ class RapidTennisClient:
                 if remaining is not None:
                     self.missing_rate_limit_headers = 0
                     self.rate_limit_remaining = safe_int(remaining)
+                    record_history_header(self, provider_reserve)
                     if self.rate_limit_remaining is None and _require_provider_remaining_header():
                         raise RequestBudgetExceeded("Invalid provider remaining header")
                 elif _require_provider_remaining_header() and not self._tolerate_missing_remaining_header():
@@ -557,7 +558,7 @@ class RapidTennisClient:
                     follow_redirects=True,
                 )
                 status = response.status_code
-                from .quota_sample import observe
+                from .quota_sample import observe, record_history_header
                 observe(self.cfg.rapidapi_host, response)
                 result = "empty" if status in {200, 204} else "http"
                 usage_outcome = ("empty" if status == 204 else
@@ -566,6 +567,7 @@ class RapidTennisClient:
                 if remaining is not None:
                     self.missing_rate_limit_headers = 0
                     self.rate_limit_remaining = safe_int(remaining)
+                    record_history_header(self, provider_reserve)
                     if self.rate_limit_remaining is None and _require_provider_remaining_header():
                         raise RequestBudgetExceeded("Invalid provider remaining header")
                 elif _require_provider_remaining_header() and not self._tolerate_missing_remaining_header():

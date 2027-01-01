@@ -141,3 +141,33 @@ if __name__ == "__main__":
         publish()
     except Exception as exc:
         raise SystemExit(f"Private quota snapshot unavailable ({type(exc).__name__})") from None
+
+
+def record_history_header(client, reserve):
+    """Report the first and boundary observations, per client, without attribution."""
+    try:
+        if os.getenv("BLINQ_SHARED_API_BUDGET_PURPOSE") != "history":
+            return
+        left = client.rate_limit_remaining
+        if type(left) is not int or type(client.request_count) is not int:
+            return
+        current = (client.request_count, left)
+        previous = getattr(client, "_history_last_header", None)
+        first = getattr(client, "_history_first_header", None)
+        if first is None:
+            first = client._history_first_header = current
+        client._history_last_header = current
+        if previous is not None and left > reserve:
+            return
+        evidence = {
+            "first_call": first[0], "first_remaining": first[1],
+            "previous_call": previous[0] if previous else None,
+            "previous_remaining": previous[1] if previous else None,
+            "call": current[0], "remaining": left, "reserve": reserve,
+            "shortfall": max(0, reserve - left),
+            "header_drop_minus_client_attempts": first[1] - left - (current[0] - first[0]),
+        }
+        print("BLINQ_HISTORY_HEADER " + json.dumps(evidence, sort_keys=True), flush=True)
+    except Exception:
+        # Diagnostic failures must never cause a retry or alter a budget stop.
+        return
