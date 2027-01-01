@@ -66,7 +66,7 @@ def observation(row, year, source_sha, delta_sha, index):
         "schema": 1, "source_namespace": "tml_challenger_20270101",
         "source_native_event_key": list(native), "source_winner_id": w,
         "source_loser_id": l, "source_date": row["tourney_date"],
-        "source_round": row["round"], "source_file": f"{year}_challenger.csv",
+        "source_round": row["round"], "source_file": f"{year}_challenger.csv", "source_year":year,
         "source_sha256": source_sha, "delta_sha256": delta_sha,
         "raw_row_sha256": digest(json.dumps(row, sort_keys=True,
             ensure_ascii=False, separators=(",", ":")).encode()),
@@ -139,11 +139,15 @@ def compare_review(observations, matches, links):
         raise ValueError("duplicate canonical IDs")
     private = []
     for c in candidates:
+        row = canonical[c["candidate_canonical_match_id"]]
+        source = originals[tuple(c["source_native_event_key"])]
+        if (row.get("_review_canonical_tier") != "Challenger"
+                or str(row.get("scheduled_day",""))[:4] != str(source["source_year"])):
+            counters["held_canonical_tier_mismatch"] += 1
+            continue
         if c.get("score_attested") is not True:
             counters["held_no_full_score"] += 1
             continue
-        row = canonical[c["candidate_canonical_match_id"]]
-        source = originals[tuple(c["source_native_event_key"])]
         raw = source["raw_columns"]
         old = row["stats_json"]
         if not isinstance(old,dict):
@@ -183,47 +187,54 @@ def compare_review(observations, matches, links):
 
 
 def current_rows(history, receipt, expected_current_manifest_sha):
-    # Reuse the current inventory's complete manifest+partitions verification.
-    # Only the two relevant years are opened for row-level comparison.
-    from cdb_coverage_inventory import checked_snapshot, COLUMNS, decode, dimensions, reason
+    # All partitions participate in identity checks, even outside source scope.
+    from cdb_coverage_inventory import checked_snapshot, COLUMNS, decode, dimensions, reason, register_identity
     import pyarrow.parquet as pq
     pin, stamp, years = checked_snapshot(history, receipt)
     if pin != expected_current_manifest_sha:
         raise ValueError("snapshot does not match independently read current manifest SHA")
     if not {str(y) for y in YEARS} <= years.keys():
         raise ValueError("missing canonical Challenger years")
-    all_atp, matches, ids = [], [], set()
-    for year in YEARS:
-        path=history/f"history-{year}.parquet"
-        partition=pq.ParquetFile(path)
-        fields=[k for k in COLUMNS if k not in ("player1_rank","player2_rank")]
-        if partition.metadata.num_rows!=years[str(year)]["rows"]:
+    all_atp, matches, seen = [], [], (set(),set())
+    counts = Counter()
+    for year, meta in sorted(years.items()):
+        partition=pq.ParquetFile(history/meta["asset"])
+        if partition.metadata.num_rows!=meta["rows"]:
             raise ValueError("canonical row count mismatch")
+        selected=int(year) in YEARS
+        fields=(None if selected else ["match_id","scheduled_at","provider_context_json"])
         for batch in partition.iter_batches(columns=fields,batch_size=2048):
             for row in batch.to_pylist():
-                if not row.get("match_id") or row["match_id"] in ids:
-                    raise ValueError("canonical ID missing or duplicated")
-                ids.add(row["match_id"])
-                if row.get("tour")!="atp":
+                row["provider_context_json"]=decode(row["provider_context_json"])
+                register_identity(row,year,seen)
+                counts["canonical_identity_rows_checked"] += 1
+                if not selected or row.get("tour")!="atp":
                     continue
+                counts["canonical_target_atp_rows"] += 1
                 when=row.get("scheduled_at")
-                if isinstance(when,str):
-                    when=datetime.fromisoformat(when.replace("Z","+00:00"))
                 if not isinstance(when,datetime) or when.utcoffset() is None:
                     raise ValueError("invalid canonical UTC date")
-                when=when.astimezone(timezone.utc)
-                if when.year!=year:
-                    raise ValueError("invalid canonical UTC year")
-                row["scheduled_day"]=when.date().isoformat()
+                row["scheduled_day"]=when.astimezone(timezone.utc).date().isoformat()
                 all_atp.append({k:row.get(k) for k in ("player1_id","player2_id","player1_name","player2_name")})
-                row["provider_context_json"]=decode(row["provider_context_json"])
                 row["stats_json"]=decode(row["stats_json"])
-                if not isinstance(row["provider_context_json"],dict) or not isinstance(row["stats_json"],dict):
+                if not isinstance(row["provider_context_json"],dict):
+                    counts["held_canonical_malformed_or_absent_context"]+=1
+                    continue
+                if not isinstance(row["stats_json"],dict):
+                    counts["held_canonical_malformed_or_absent_stats"]+=1
                     continue
                 _,tier,discipline,_,_=dimensions(row)
-                if tier=="Challenger" and reason(row,discipline)[0]=="eligible":
+                state,why=reason(row,discipline)
+                counts["canonical_tier_"+tier]+=1
+                counts["canonical_eligibility_"+state+"_"+why]+=1
+                # Preserve eligible/unclassified cross-tier controls before
+                # context matching; never hide an ambiguity via tier filtering.
+                if state=="eligible" or (state,why)==("unknown","unclassified"):
+                    row["_review_canonical_tier"]=tier
                     matches.append(row)
-    return all_atp,matches,pin,stamp
+    if len(seen[0])!=sum(v["rows"] for v in years.values()):
+        raise ValueError("canonical inventory row accounting mismatch")
+    return all_atp,matches,pin,stamp,dict(counts)
 
 
 def run(bundle, history, receipt, crosswalk, crosswalk_sha, expected_current_manifest_sha, out):
@@ -232,7 +243,7 @@ def run(bundle, history, receipt, crosswalk, crosswalk_sha, expected_current_man
     observations=load_delta(bundle)
     sha_file(crosswalk,crosswalk_sha)
     links, quality=verified_links(crosswalk,crosswalk_sha)
-    names,matches,pin,stamp=current_rows(history,receipt,expected_current_manifest_sha)
+    names,matches,pin,stamp,canonical_counts=current_rows(history,receipt,expected_current_manifest_sha)
     current, recheck=valid_candidate_edges([],read_jsonl(crosswalk),[],names)
     normalized={}
     for sid,cid in links.items():
@@ -255,7 +266,8 @@ def run(bundle, history, receipt, crosswalk, crosswalk_sha, expected_current_man
     report={"status":"READ_ONLY_TML_CHALLENGER_NULL_REVIEW","source_bundle_sha256":BUNDLE_SHA,
         "canonical_manifest_sha256":pin,"canonical_generated_utc":stamp,
         "verified_crosswalk_sha256":crosswalk_sha,
-        "verified_links_current":len(links),"canonical_challenger_rows":len(matches),
+        "verified_links_current":len(links),"canonical_context_rows":len(matches),
+        "canonical_scope_counts":canonical_counts,
         "source_observations":len(observations),"counts":counts,
         "private_review_sha256":digest(target.read_bytes()),"verified_canonical_new_cells":0,
         "ready_for_cdb_write":0,"canonical_mutated":False,"provider_api_requests":0}
