@@ -1,0 +1,129 @@
+"""Network-free Cito historical pilot tests. All identities invented."""
+import copy
+from datetime import datetime, date, timedelta, timezone
+import unittest
+from scripts import cito_archive_gap_pilot as m
+
+
+def fixture():
+    day=date(2020,10,6)
+    p1={"id":"atp_11","name":"First Player"}
+    p2={"id":"atp_22","name":"Second Player"}
+    orient={"score_player1":"6-3 6-4","score_winner":"6-3 6-4","winner_side":"player1",
+            "player1_sets":2,"player2_sets":0}
+    row=dict(id="atp_2020_99_1",canonical_id="atp_2020_99_1",tournament_id="atp_2020_99",
+        match_date=day.isoformat(),date_is_tournament_start=False,year=2020,tour="ATP",level="G",
+        round="F",match_type="singles",is_doubles=False,status="COMPLETED",outcome="COMPLETED",is_final=True,
+        score_orientation=orient,score_player1=orient["score_player1"],score_winner=orient["score_winner"],
+        winner_id=p1["id"],loser_id=p2["id"],player1=p1,player2=p2,tournament_name="Synthetic Open",surface="Hard")
+    def side(pid,aces,df,points,first,fw,sw,bps,bpf):
+        return dict(player_id=pid,aces=aces,double_faults=df,serve_points=points,first_serves_in=first,
+                    first_serves_won=fw,second_serves_won=sw,break_points_saved=bps,break_points_faced=bpf)
+    d=dict(row,success=True,match_id=row["id"],stats_available=True,stats=dict(scope="individual",
+        player1=side(p1["id"],4,1,55,33,26,12,2,3),
+        player2=side(p2["id"],0,2,56,35,22,10,3,7)))
+    c=dict(id="canon1",group="ATP",level="G",tour="atp",day=day,tournament="synthetic open",
+           surface="hard",round="F",best=3,names=("first player","second player"),score=((6,3),(6,4)),
+           side=1,prior={k:None for k in m.ALL_KEYS},gaps=len(m.ALL_KEYS)-2)
+    c["prior"].update(p2_aces=4,p1_aces=0)
+    listing=dict(success=True,items=[row],total=1,page=1,page_size=100,total_pages=1,has_next=False)
+    return c,row,d,listing
+
+
+class TestCito(unittest.TestCase):
+    def test_exact_and_zero_preserved(self):
+        c,row,d,p=fixture()
+        a,reason=m.find_list(p,c,[c])
+        self.assertEqual(reason,"")
+        out=m.compare(d,a,c)
+        self.assertEqual(out["matching_controls"],2)
+        self.assertGreater(out["provisional_null_cells"],20)
+        values,_=m.raw_facts(d,a)
+        self.assertEqual(values[1,"aces"],0)
+        self.assertEqual(values[0,"service_points_total"],55)
+        self.assertEqual(values[0,"return_points_total"],56)
+        self.assertAlmostEqual(values[0,"return_points_won"],24/56)
+    def test_bad_page_or_ambiguous_link(self):
+        c,row,d,p=fixture()
+        p["has_next"]=True
+        self.assertEqual(m.find_list(p,c,[c])[1],"list_incomplete")
+        p["has_next"]=False
+        self.assertEqual(m.find_list(p,c,[c,dict(c,id="canon2")])[1],"identity_ambiguity")
+        p["items"]=[row,dict(row)];p["total"]=2
+        self.assertEqual(m.find_list(p,c,[c])[1],"identity_ambiguity")
+    def test_tournament_start_or_wrong_level(self):
+        c,row,d,p=fixture()
+        row["date_is_tournament_start"]=True
+        self.assertEqual(m.find_list(p,c,[c])[1],"no_exact_context")
+        row["date_is_tournament_start"]=False;row["level"]="C"
+        self.assertEqual(m.find_list(p,c,[c])[1],"no_exact_context")
+    def test_detail_identity_and_stats_side(self):
+        c,row,d,p=fixture()
+        a,_=m.find_list(p,c,[c])
+        d["match_id"]="atp_2020_99_2"
+        self.assertEqual(m.compare(d,a,c),{"detail_identity_held":1})
+        d["match_id"]=row["id"]
+        d["stats"]["player1"]["player_id"]="atp_22"
+        self.assertEqual(m.compare(d,a,c),{"stats_side_id_held":1})
+    def test_units_and_count_conflicts(self):
+        c,row,d,p=fixture()
+        a,_=m.find_list(p,c,[c])
+        d["stats"]["player1"]["service_points_won"]=1
+        self.assertEqual(m.compare(d,a,c),{"direct_or_derived_count_disagreement":1})
+        del d["stats"]["player1"]["service_points_won"]
+        d["stats"]["player1"]["first_serves_won"]=100
+        self.assertEqual(m.compare(d,a,c),{"invalid_counts":1})
+    def test_present_conflict_holds_all_nulls(self):
+        c,row,d,p=fixture();a,_=m.find_list(p,c,[c])
+        c["prior"]["p2_aces"]=9
+        result=m.compare(d,a,c)
+        self.assertEqual(result["conflicts"],1)
+        self.assertEqual(result["provisional_null_cells"],0)
+    def test_duplicate_alias_disagreement(self):
+        c,row,d,p=fixture();a,_=m.find_list(p,c,[c]);d["stats"]["player1"]["service_points_played"]=99
+        self.assertEqual(m.compare(d,a,c),{"alias_disagreement":1})
+    def test_no_core_controls_never_counts_nulls(self):
+        c,row,d,p=fixture();a,_=m.find_list(p,c,[c]);c["prior"]["p2_aces"]=None
+        self.assertEqual(m.compare(d,a,c)["provisional_null_cells"],0)
+    def test_live_or_retirement_held(self):
+        c,row,d,p=fixture();row["status"]="IN_PROGRESS"
+        self.assertEqual(m.find_list(p,c,[c])[1],"no_exact_context")
+    def test_budget_and_no_canonical_claim(self):
+        c,row,d,p=fixture()
+        now=datetime(2027,1,1,10,0,tzinfo=timezone.utc)
+        reset=now+timedelta(days=29)
+        env=dict(GITHUB_REPOSITORY="BackstageTalks/tbt",GITHUB_REF="refs/heads/main",
+            GITHUB_EVENT_NAME="workflow_dispatch",GITHUB_RUN_ATTEMPT="1",CITO_GAP_ENABLED="on",
+            CITO_APPROVAL=m.APPROVAL,CITO_APPROVED_SHA="a"*40,GITHUB_SHA="a"*40,
+            CITO_FREE_NO_CONCURRENT="true",CITO_RAPIDAPI_KEY="synthetic",CITO_PROOF_UTC=now.isoformat(),
+            CITO_RESET_UTC=reset.isoformat(),CITO_REMAINING="491")
+        calls=[];reservations=[]
+        def req(key,path,params):
+            calls.append(path)
+            return (p if path=="/matches" else d),(500,491-len(calls),int((reset-now).total_seconds()))
+        def hold(reset,env):reservations.append(reset);return True
+        report=m.run([c],env=env,request=req,reservation=hold,clock=lambda:now,pause=lambda _:None)
+        self.assertEqual(report["outcome"],"COMPLETE_AGGREGATE_ONLY")
+        self.assertEqual(report["attempts"],2)
+        self.assertEqual(report["verified_canonical_new_cells"],0)
+        self.assertEqual(len(reservations),1)
+        calls.clear();reservations.clear()
+        env["CITO_GAP_ENABLED"]="off"
+        self.assertEqual(m.run([c],env=env,request=req,reservation=hold,clock=lambda:now,pause=lambda _:None)["attempts"],0)
+        self.assertFalse(calls);self.assertFalse(reservations)
+        env["CITO_GAP_ENABLED"]="on"
+        def bad(*args):
+            calls.append(1)
+            return p,(500,491,int((reset-now).total_seconds()))
+        report=m.run([c],env=env,request=bad,reservation=hold,clock=lambda:now,pause=lambda _:None)
+        self.assertEqual(report["reason"],"quota_decrement_or_window_unverified")
+        self.assertEqual(report["attempts"],1)
+        self.assertEqual(len(calls),1)
+        calls.clear()
+        report=m.run([c],env=env,request=req,reservation=lambda *_:False,clock=lambda:now,pause=lambda _:None)
+        self.assertEqual(report["attempts"],0)
+        self.assertFalse(calls)
+
+
+if __name__ == "__main__":
+    unittest.main()
