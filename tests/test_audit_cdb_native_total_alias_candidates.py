@@ -151,6 +151,9 @@ def test_workflow_explicit_gate_only():
               ".github/workflows/audit-cdb-ch-native-total-aliases.yml").read_text()
     assert "workflow_dispatch:" in workflow and "schedule:" not in workflow
     assert "pull_request:" not in workflow and "push:" not in workflow
+    assert "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683" in workflow
+    assert "actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065" in workflow
+    assert "actions/checkout@v4" not in workflow and "actions/setup-python@v5" not in workflow
     assert "permission-contents: read" in workflow
     assert "BLINQ_CDB_CH_ALIAS_AUDIT_ENABLED" in workflow
     assert "CDB CORE GAP AUDIT READ ONLY" in workflow
