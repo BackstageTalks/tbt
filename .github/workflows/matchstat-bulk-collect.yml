@@ -121,14 +121,19 @@ jobs:
             mv work/raw/probe.json "work/probe-$(date -u +%s).json" 2>/dev/null || true
             exit 0
           fi
-          # Only the daily players collector can wait. No report.json means no raw/state publication.
+          # Only the daily players collector can wait for the first match of a season.
           if [[ "$IN_MODE" == collect && "$IN_STRATEGY" == players && "$IN_CORR" =~ ^c[0-9]+$ && ! -f "work/history/history-$IN_YEAR.parquet" ]]; then
             python scripts/cdb_first_match.py players work/history work/source-snapshot.json "$IN_YEAR" | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
+            # Verified first day without a match of the new season: the previous season gets all calls.
+            IN_YEAR=$((10#$IN_YEAR - 1))
+            IN_CORR=""
           fi
           extra=()
           if [[ "$IN_STRATEGY" != draws ]]; then
             extra=(--strategy players --raw-dir work/pool --history "work/history/history-$IN_YEAR.parquet")
+            # The daily run spends the calls the current season leaves on the previous one.
+            previous="work/history/history-$((10#$IN_YEAR - 1)).parquet"
+            if [[ "$IN_CORR" =~ ^c[0-9]+$ && -f "$previous" ]]; then extra+=(--previous-history "$previous"); fi
           fi
           python scripts/matchstat_bulk_collect.py --year "$IN_YEAR" \
             --max-requests "$IN_MAX" --keep 0 --state work/state.json \

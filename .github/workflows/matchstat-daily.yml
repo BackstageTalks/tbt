@@ -38,16 +38,11 @@ jobs:
           SKIP_COLLECT: ${{ inputs.skip_collect }}
         run: |
           set -euo pipefail
-          # Pin one Bratislava calendar day at startup. In January, reserve
-          # even days for the preceding season and odd days for the new one.
-          # The previous year's backlog is not guaranteed exhausted by February;
-          # this is a bounded schedule, not a completion claim.
+          # Pin one Bratislava calendar day at startup. The collector asks for this season first
+          # and spends the calls that are left on the previous season in the same run.
           local_day="$(TZ=Europe/Bratislava date +%F)"
           season="${local_day:0:4}"
-          if [[ "$SKIP_COLLECT" != true && "${local_day:5:2}" == 01 ]] && (( 10#${local_day:8:2} % 2 == 0 )); then
-            season=$(( 10#$season - 1 ))
-          fi
-          echo "- Collection season: $season (Bratislava date $local_day; build scans all captured seasons)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Collection season: $season, then $((10#$season - 1)) (Bratislava date $local_day; build scans all captured seasons)" >> "$GITHUB_STEP_SUMMARY"
           dispatch_and_wait() {  # workflow file, exact run title, then -f key=value...
             local wf="$1" title="$2"; shift 2
             local since; since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"

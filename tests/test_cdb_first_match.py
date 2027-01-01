@@ -134,7 +134,9 @@ class Rollover(unittest.TestCase):
             first = self.branch(reader)
             self.assertEqual(first.returncode, 0, first.stderr)
             self.assertIn("WAITING_FIRST_MATCH", first.stdout)
-            self.assertNotIn("READER", first.stdout)
+            # The coverage reader stops, the players collector goes on with the previous season.
+            self.assertEqual("READER" in first.stdout, reader == "players")
+            self.assertEqual("previous season 2026" in first.stdout, reader == "players")
         status = json.loads((self.root / "coverage-2027.json").read_text())
         self.assertIsNone(status["coverage"])
         self.assertFalse((self.root / "report.json").exists())

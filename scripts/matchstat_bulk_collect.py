@@ -396,31 +396,58 @@ def _missing_by_name(history_path, keys_fn):
     return miss
 
 
+def run_seasons(client, state, out_dir, year, raw_dir, history_path, previous_path, today):
+    """Current season first; the calls it leaves go to the previous season on the same day."""
+    report = run_players(client, state, out_dir, year, raw_dir, history_path, today)
+    report["seasons"] = {str(year): {"candidates": report["candidates"], "players": report["players"],
+                                     "matches_with_stats": report["matches_with_stats"], "requests": report["requests"]}}
+    if previous_path is None or "stop_reason" in report:
+        return report
+    before = client.attempts
+    part = run_players(client, state, out_dir, year - 1, raw_dir, previous_path, today)
+    report["seasons"][str(year - 1)] = {"candidates": part["candidates"], "players": part["players"],
+                                         "matches_with_stats": part["matches_with_stats"],
+                                         "requests": client.attempts - before}
+    for key in ("candidates", "players", "matches_with_stats"):
+        report[key] += part[key]
+    for key in ("requests", "provider_remaining", "stop_reason"):
+        if key in part:
+            report[key] = part[key]
+    return report
+
+
 def run_players(client, state, out_dir, year, raw_dir, history_path, today):
     """Per-player season (past-matches): ~80 stat rows per call, prioritised by CDB gaps."""
     from matchstat_draws_pair import keys
     pool = _player_pool(raw_dir, year)
     miss = _missing_by_name(history_path, keys)
     seen = state.setdefault("players", {})
-    cutoff = (dt.date.fromisoformat(today) - dt.timedelta(days=REFRESH_DAYS)).isoformat()
+    unanswered = state.setdefault("players_unanswered", {})
+    recent = (dt.date.fromisoformat(today) - dt.timedelta(days=REFRESH_DAYS)).isoformat()
+    # A finished season does not change any more: one answer from after its end is final.
+    cutoff = min(recent, f"{year + 1}-01-01")
+    finished = today > f"{year}-12-31"
     ranked = []
     for (tour, pid), name in pool.items():
         last = seen.get(f"{tour}:{pid}:{year}", "")
-        if last and last >= cutoff:
+        if last and last >= cutoff or unanswered.get(f"{tour}:{pid}:{year}", "") >= recent:
             continue
         score = max((miss.get((tour, k), 0) for k in keys(name)), default=0)
         if score > 0:
-            ranked.append((-score, pid, tour))
+            # In a finished season the players never asked come before a last look at the others.
+            ranked.append((finished and bool(last), -score, pid, tour))
     ranked.sort()
     report = {"strategy": "players", "pool": len(pool), "candidates": len(ranked),
               "players": 0, "matches_with_stats": 0}
     try:
-        for _, pid, tour in ranked:
+        for _, _, pid, tour in ranked:
             params = dict(PAST_PARAMS, filter=f"GameYear:{year};PlayerGroup:singles")
             payload = client.get("past-matches", f"/{tour}/player/past-matches/{pid}", params)
-            seen[f"{tour}:{pid}:{year}"] = today
-            if payload is None:
+            if payload is None:     # no capture: never final, asked again after two weeks
+                unanswered[f"{tour}:{pid}:{year}"] = today
                 continue
+            seen[f"{tour}:{pid}:{year}"] = today
+            unanswered.pop(f"{tour}:{pid}:{year}", None)
             (out_dir / f"past-{tour}-{pid}-{year}.json").write_text(
                 json.dumps(payload, sort_keys=True), encoding="utf-8")
             report["players"] += 1
@@ -477,6 +504,7 @@ def main():
     ap.add_argument("--strategy", choices=["draws", "players"], default="draws")
     ap.add_argument("--raw-dir", type=Path, help="captured private raw files (players strategy)")
     ap.add_argument("--history", type=Path, help="CDB history-YEAR.parquet (players strategy)")
+    ap.add_argument("--previous-history", type=Path, help="CDB history of YEAR-1; gets the calls YEAR leaves (players strategy)")
     ap.add_argument("--state", type=Path, required=True)
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--report", type=Path, required=True)
@@ -504,8 +532,10 @@ def main():
     if a.strategy == "players":
         if not (a.raw_dir and a.history and a.history.exists()):
             raise SystemExit("BLOCKED: players strategy needs --raw-dir and --history")
-        report = run_players(client, state, a.out_dir, a.year, a.raw_dir, a.history,
-                             dt.date.today().isoformat())
+        if a.previous_history and not a.previous_history.exists():
+            raise SystemExit("BLOCKED: previous season history is missing")
+        report = run_seasons(client, state, a.out_dir, a.year, a.raw_dir, a.history,
+                             a.previous_history, dt.date.today().isoformat())
     else:
         report = run(client, state, a.out_dir, a.year, tours, dt.date.today().isoformat(), a.fallback_years)
     report["keys"] = client.key_report()

@@ -69,28 +69,30 @@ def run_shell(local_day, skip_collect=False):
 
 
 class MatchstatDailyRollover(unittest.TestCase):
-    def test_december_pin(self):
+    def test_every_day_starts_with_its_own_season(self):
         self.assertEqual(run_shell("2026-12-31"), 2026)
-
-    def test_restart_after_new_year_prior_queue_retained(self):
-        self.assertEqual(run_shell("2027-01-01"), 2027)
-        self.assertEqual(run_shell("2027-01-02"), 2026)
-
-    def test_all_january_slots_and_zero_backlog_next_current_day(self):
-        seasons = [run_shell(f"2027-01-{day:02d}") for day in range(1, 32)]
-        self.assertEqual(seasons.count(2026), 15)
-        self.assertEqual(seasons.count(2027), 16)
-        # Even if the prior-season collector exhausted its queue (zero calls),
-        # next day must select the current season, without a second dispatch.
-        self.assertEqual(run_shell("2027-01-03"), 2027)
-
-    def test_bounded_transition(self):
+        for day in range(1, 32):
+            self.assertEqual(run_shell(f"2027-01-{day:02d}"), 2027)
         self.assertEqual(run_shell("2027-02-01"), 2027)
-        self.assertEqual(run_shell("2027-12-02"), 2027)
-        self.assertEqual(run_shell("2028-01-02"), 2027)
+        self.assertEqual(run_shell("2028-01-02"), 2028)
 
-    def test_skip_collect_is_build_only_even_on_previous_season_day(self):
+    def test_skip_collect_is_build_only(self):
         self.assertEqual(run_shell("2027-01-02", skip_collect=True), 2027)
+
+    def test_daily_collection_passes_the_previous_season(self):
+        text = (WORKFLOW.parent / "matchstat-bulk-collect.yml").read_text()
+        block = text[text.index("          extra=()"):text.index("          python scripts/matchstat_bulk_collect.py --year \"$IN_YEAR\" \\\n            --max-requests \"$IN_MAX\"")]
+        for corr, has_previous, expected in (("c42", True, True), ("c42", False, False), ("", True, False)):
+            with tempfile.TemporaryDirectory() as directory:
+                if has_previous:
+                    (Path(directory) / "work/history").mkdir(parents=True)
+                    (Path(directory) / "work/history/history-2026.parquet").touch()
+                out = subprocess.run(["bash", "-euo", "pipefail", "-c", textwrap.dedent(block) + '\nprintf "%s\\n" "${extra[@]}"'],
+                                     cwd=directory, capture_output=True, text=True, check=True,
+                                     env=dict(os.environ, IN_YEAR="2027", IN_CORR=corr, IN_STRATEGY="players")).stdout.split()
+                self.assertEqual("--previous-history" in out, expected)
+                if expected:
+                    self.assertEqual(out[-1], "work/history/history-2026.parquet")
 
 
 if __name__ == "__main__":
