@@ -22,6 +22,8 @@ from scripts import lta_archive_gap_pilot as common
 
 HOST = "tennis-atp-wta-itf-live-scores-and-point-by-point-stats.p.rapidapi.com"
 APPROVAL = "CITO CDB GAP 6"
+BULK_APPROVAL = "CITO RAPIDAPI BULK 2"
+BULK_IDS = ("atp_2020_520_1503", "atp_2022_7339_272")
 MAX = 6
 PLAN = ((2020, (("ATP","G"),("CHALLENGER","C"))),
         (2021, (("WTA","G"),("CHALLENGER","C"))),
@@ -246,17 +248,28 @@ def targets(records):
             yield f"{year}-nonITF",None
 
 
+def mode_config(env):
+    mode=env.get("CITO_MODE","gap")
+    if mode=="gap": return mode,MAX,APPROVAL,"CITO_GAP_ENABLED"
+    if mode=="bulk_probe": return mode,2,BULK_APPROVAL,"CITO_BULK_ENABLED"
+    raise S("unknown_mode")
+
+
 def guard(env,now):
+    mode,cap,approval,flag=mode_config(env)
     if (env.get("GITHUB_REPOSITORY")!="BackstageTalks/tbt"
             or env.get("GITHUB_REF")!="refs/heads/main" or env.get("GITHUB_EVENT_NAME")!="workflow_dispatch"
-            or env.get("GITHUB_RUN_ATTEMPT")!="1" or env.get("CITO_GAP_ENABLED")!="on"
-            or env.get("CITO_APPROVAL")!=APPROVAL or env.get("CITO_FREE_NO_CONCURRENT")!="true"
+            or env.get("GITHUB_RUN_ATTEMPT")!="1" or env.get(flag)!="on"
+            or env.get("CITO_APPROVAL")!=approval or env.get("CITO_FREE_NO_CONCURRENT")!="true"
             or not re.fullmatch(r"[a-f0-9]{40}",env.get("GITHUB_SHA",""))
             or env.get("CITO_APPROVED_SHA")!=env.get("GITHUB_SHA")):
         raise S("not_approved_isolated_main")
+    alias=env.get("CITO_KEY_ALIAS","CITO_RAPIDAPI_KEY")
+    if alias not in ("CITO_RAPIDAPI_KEY","RAPIDAPI_KEY") or (alias=="RAPIDAPI_KEY" and env.get("CITO_SELECTED_ACCOUNT_CONFIRMED")!="true"):
+        raise S("selected_key_account_unverified")
     key=env.get("CITO_RAPIDAPI_KEY","")
     if not key or key.strip()!=key or any(x in key for x in "\r\n"):
-        raise S("missing_dedicated_secret")
+        raise S("missing_selected_secret")
     try:
         proof=common.utc_stamp(env.get("CITO_PROOF_UTC"))
         reset=common.utc_stamp(env.get("CITO_RESET_UTC"))
@@ -265,19 +278,20 @@ def guard(env,now):
         raise S("account_proof_unverified") from None
     if (now.utcoffset()!=timedelta(0) or not timedelta(0)<=now-proof<=timedelta(minutes=10)
             or not timedelta(minutes=15)<reset-now<timedelta(days=32)
-            or not MAX<=remaining<=500):
+            or not cap<=remaining<=500):
         raise S("account_proof_unverified")
     return key,remaining,reset
 
 
 def reserve(reset,env):
-    """Immutable single six-call reservation for provider reset date.
+    """Immutable single per-mode reservation (2 or 6 calls) for provider reset date.
     Never retry a failed create, never delete/reuse. A crash forfeits capacity.
     External consumers must be explicitly quiescent and share the attested budget.
     """
     if not env.get("GH_TOKEN"):
         raise S("private_reservation_unavailable")
-    tag="refs/tags/blinq-cito-rapidapi-gap-budget6-reset-"+reset.date().isoformat()
+    mode,cap,_,_=mode_config(env)
+    tag=f"refs/tags/blinq-cito-rapidapi-{mode.replace('_','-')}-budget{cap}-reset-"+reset.date().isoformat()
     def gh(*args):
         try:
             return json.loads(subprocess.run(["gh","api",*args],env={k:v for k,v in env.items() if k!="CITO_RAPIDAPI_KEY"},
@@ -298,7 +312,7 @@ def reserve(reset,env):
 
 
 def fetch(key,path,params):
-    if not (path=="/matches" or re.fullmatch(r"/matches/(?:atp|wta)_[A-Za-z0-9_]{1,90}/stats",path)):
+    if not (path in ("/matches","/matches/stats") or re.fullmatch(r"/matches/(?:atp|wta)_[A-Za-z0-9_]{1,90}/stats",path)):
         raise S("route_not_allowed")
     url="https://"+HOST+path+("?"+urlencode(params) if params else "")
     opener=build_opener(ProxyHandler({}),common.NoRedirect())
@@ -316,9 +330,68 @@ def fetch(key,path,params):
     except HTTPError as e:
         if e.code in (401,403,429):
             raise S("provider_access_or_limit") from None
-        raise S("provider_http_error") from None
+        raise S(f"provider_http_{e.code}") from None
     except (ValueError,OSError,URLError):
         raise S("provider_response_unverified") from None
+
+
+
+def bulk_inline(payload):
+    """Count only independently ID-bound, coherent two-side stats, not mere keys."""
+    p=common.obj(payload)
+    items=p.get("items")
+    out=Counter()
+    if (p.get("success") is not True or not isinstance(items,list) or len(items)>100
+            or type(p.get("total")) is not int or p["total"]!=len(items)
+            or p.get("page")!=1 or p.get("page_size")!=100 or p.get("has_next") is not False
+            or p.get("total_pages") not in (0,1)):
+        return {"list_shape_or_page_unverified":1,"verified_stats_rows":0}
+    out["rows"]=len(items)
+    ids=Counter(x.get("id") for x in items if isinstance(x,dict) and ident(x.get("id")))
+    out["verified_stats_rows"]=0
+    for row in items:
+        if not isinstance(row,dict): out["held_rows"]+=1; continue
+        if not row.get("stats"): out["no_inline_stats"]+=1; continue
+        d=dict(row,match_id=row.get("id"),success=True)
+        a=source_context(d,listing=False)
+        if (not a or not all(a["names"]) or row.get("match_date")!="2022-10-10" or row.get("date_is_tournament_start") is not False
+                or row.get("level")!="C" or row.get("is_doubles") is not False or row.get("match_type")!="singles" or ids[a["id"]]!=1):
+            out["held_rows"]+=1; continue
+        # The list itself binds the declared IDs/score; a stats object must bind
+        # the same player IDs. Do not invent missing per-row stats availability.
+        for side in SIDES:
+            d[side]=dict(common.obj(row.get(side)))
+        values,reason=raw_facts(d,a)
+        if not values or not all((i,"aces") in values for i in (0,1)):
+            out["held_rows"]+=1
+            if reason: out[reason]+=1
+            continue
+        out["verified_stats_rows"]+=1;out["verified_count_cells"]+=sum(k in COUNT_FIELDS for _,k in values)
+    return dict(out)
+
+
+def bulk_batch(payload):
+    """Exact two requested IDs. A new endpoint shape is held, never inferred."""
+    p=common.obj(payload); rows=p.get("items")
+    if (p.get("success") is not True or not isinstance(rows,list) or len(rows)!=2
+            or p.get("total")!=2 or p.get("requested")!=2 or p.get("not_found")!=[]):
+        return {"batch_shape_unverified":1,"verified_stats_rows":0}
+    ids=[ident(x.get("match_id")) if isinstance(x,dict) else None for x in rows]
+    if len(set(ids))!=2 or set(ids)!=set(BULK_IDS):
+        return {"batch_id_set_unverified":1,"verified_stats_rows":0}
+    out=Counter(rows=2,verified_stats_rows=0)
+    for row in rows:
+        a=source_context(row,listing=False)
+        if a is None:
+            out["held_rows"]+=1;continue
+        d=dict(row,success=row.get("success",p["success"]))
+        values,reason=raw_facts(d,a)
+        if not values or not all((i,"aces") in values for i in (0,1)):
+            out["held_rows"]+=1
+            if reason: out[reason]+=1
+            continue
+        out["verified_stats_rows"]+=1;out["verified_count_cells"]+=sum(k in COUNT_FIELDS for _,k in values)
+    return dict(out)
 
 
 def run(records,*,env=None,request=fetch,reservation=reserve,clock=None,pause=time.sleep):
@@ -326,9 +399,12 @@ def run(records,*,env=None,request=fetch,reservation=reserve,clock=None,pause=ti
     clock=clock or (lambda:datetime.now(timezone.utc))
     report={"attempts":0,"cohorts":{},"canonical_writes":0,"verified_canonical_new_cells":0}
     try:
+        mode,cap,_,_=mode_config(env)
+        report["mode"]=mode
         key,left,reset=guard(env,clock())
-        chosen=list(targets(records))
-        if not any(c for _,c in chosen):
+        report["initial_remaining"]=left
+        chosen=list(targets(records)) if mode=="gap" else []
+        if mode=="gap" and not any(c for _,c in chosen):
             report["outcome"]="COMPLETE_AGGREGATE_ONLY"
             report["no_eligible_target"]=1
             return report
@@ -338,7 +414,7 @@ def run(records,*,env=None,request=fetch,reservation=reserve,clock=None,pause=ti
             nonlocal left
             pause(2)
             before=clock()
-            if before>=reset-timedelta(minutes=2) or report["attempts"]>=MAX or left<=0:
+            if before>=reset-timedelta(minutes=2) or report["attempts"]>=cap or left<=0:
                 raise S("hard_cap_or_reset")
             report["attempts"]+=1
             payload,headers=request(key,path,params)
@@ -351,7 +427,13 @@ def run(records,*,env=None,request=fetch,reservation=reserve,clock=None,pause=ti
                 raise S("quota_decrement_or_window_unverified")
             left=after
             report["remaining"]=left
+            report["verified_quota_debits"]=report["initial_remaining"]-left
             return payload
+        if mode=="bulk_probe":
+            report["inline"]=bulk_inline(get("/matches",dict(date="2022-10-10",level="C",page=1,page_size=100,include="stats")))
+            report["batch"]=bulk_batch(get("/matches/stats",dict(ids=",".join(BULK_IDS))))
+            report["outcome"]="COMPLETE_AGGREGATE_ONLY"
+            return report
         for label,c in chosen:
             r=report["cohorts"][label]={}
             if c is None:
@@ -375,11 +457,17 @@ def run(records,*,env=None,request=fetch,reservation=reserve,clock=None,pause=ti
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument("--history",required=True,type=Path)
-    parser.add_argument("--snapshot-report",required=True,type=Path)
+    parser.add_argument("--history",type=Path)
+    parser.add_argument("--snapshot-report",type=Path)
     a=parser.parse_args()
     try:
         guard(os.environ,datetime.now(timezone.utc))
+        if mode_config(os.environ)[0]=="bulk_probe":
+            report=run([])
+            print(json.dumps(report,sort_keys=True))
+            return 0 if report["outcome"]=="COMPLETE_AGGREGATE_ONLY" else 1
+        if not a.history or not a.snapshot_report:
+            raise S("snapshot_required")
         from scripts.cdb_coverage_inventory import checked_snapshot,dimensions
         from tbt.data.history_snapshot import load_partitions
         from tbt.services.statistics_gapfill import identity_quarantined

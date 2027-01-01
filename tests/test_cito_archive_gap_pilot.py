@@ -95,6 +95,61 @@ class TestCito(unittest.TestCase):
     def test_live_or_retirement_held(self):
         c,row,d,p=fixture();row["status"]="IN_PROGRESS"
         self.assertEqual(m.find_list(p,c,[c])[1],"no_exact_context")
+    def test_bulk_inline_ignored_and_actual_stats(self):
+        c,row,d,p=fixture()
+        row.update(match_date="2022-10-10",year=2022,level="C")
+        self.assertEqual(m.bulk_inline(p)["no_inline_stats"],1)
+        self.assertEqual(m.bulk_inline(p)["verified_stats_rows"],0)
+        row.update(stats=d["stats"],stats_available=True)
+        self.assertEqual(m.bulk_inline(p)["verified_stats_rows"],1)
+        self.assertGreater(m.bulk_inline(p)["verified_count_cells"],10)
+        row["stats"]["player1"]["player_id"]="atp_22"
+        self.assertEqual(m.bulk_inline(p)["verified_stats_rows"],0)
+
+    def test_bulk_batch_exact_set_and_valid_stats(self):
+        _,_,d,_=fixture()
+        rows=[]
+        for native in m.BULK_IDS:
+            r=copy.deepcopy(d);r["match_id"]=r["canonical_id"]=native
+            rows.append(r)
+        p=dict(success=True,items=rows,total=2,requested=2,not_found=[])
+        self.assertEqual(m.bulk_batch(p)["verified_stats_rows"],2)
+        rows[0]["match_id"]=m.BULK_IDS[1]
+        self.assertEqual(m.bulk_batch(p)["batch_id_set_unverified"],1)
+
+    def test_bulk_two_requests_mode_and_hard_stop(self):
+        c,row,d,p=fixture()
+        now=datetime(2027,1,1,10,0,tzinfo=timezone.utc)
+        reset=now+timedelta(days=29)
+        env=dict(GITHUB_REPOSITORY="BackstageTalks/tbt",GITHUB_REF="refs/heads/main",
+            GITHUB_EVENT_NAME="workflow_dispatch",GITHUB_RUN_ATTEMPT="1",CITO_BULK_ENABLED="on",
+            CITO_MODE="bulk_probe",CITO_APPROVAL=m.BULK_APPROVAL,CITO_APPROVED_SHA="a"*40,GITHUB_SHA="a"*40,
+            CITO_FREE_NO_CONCURRENT="true",CITO_RAPIDAPI_KEY="synthetic",CITO_PROOF_UTC=now.isoformat(),
+            CITO_RESET_UTC=reset.isoformat(),CITO_REMAINING="489")
+        calls=[]
+        def req(key,path,params):
+            calls.append((path,params))
+            return p,(500,489-len(calls),int((reset-now).total_seconds()))
+        opts=dict(env=env,request=req,reservation=lambda *_:True,clock=lambda:now,pause=lambda _:None)
+        report=m.run([],**opts)
+        self.assertEqual(report["attempts"],2)
+        self.assertEqual(report["verified_quota_debits"],2)
+        self.assertEqual(calls,[
+            ("/matches",dict(date="2022-10-10",level="C",page=1,page_size=100,include="stats")),
+            ("/matches/stats",dict(ids=",".join(m.BULK_IDS)))])
+        self.assertEqual(report["canonical_writes"],0)
+        calls.clear();env["CITO_KEY_ALIAS"]="RAPIDAPI_KEY"
+        self.assertEqual(m.run([],**opts)["attempts"],0)
+        env["CITO_SELECTED_ACCOUNT_CONFIRMED"]="true"
+        def bad(*_): raise m.S("provider_access_or_limit")
+        opts["request"]=bad
+        self.assertEqual(m.run([],**opts)["attempts"],1)
+        def debit(*_): return p,(500,480,int((reset-now).total_seconds()))
+        opts["request"]=debit
+        self.assertEqual(m.run([],**opts)["attempts"],1)
+        env["CITO_APPROVAL"]=m.APPROVAL
+        self.assertEqual(m.run([],**opts)["attempts"],0)
+
     def test_budget_and_no_canonical_claim(self):
         c,row,d,p=fixture()
         now=datetime(2027,1,1,10,0,tzinfo=timezone.utc)

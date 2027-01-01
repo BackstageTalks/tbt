@@ -2,8 +2,24 @@ name: Cito RapidAPI isolated historical gap pilot
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: Explicitly approved isolated probe mode
+        required: true
+        type: choice
+        options: [gap, bulk_probe]
+        default: bulk_probe
+      key_alias:
+        description: Exact Cito-subscribed account secret alias, no fallback
+        required: true
+        type: choice
+        options: [CITO_RAPIDAPI_KEY, RAPIDAPI_KEY]
+        default: CITO_RAPIDAPI_KEY
+      selected_account_confirmed:
+        description: Owner confirms selected alias belongs to precisely the attested Cito Free principal
+        type: boolean
+        default: false
       approval:
-        description: Enter CITO CDB GAP 6 after exact separate owner approval
+        description: Enter CITO CDB GAP 6 or CITO RAPIDAPI BULK 2 after exact separate owner approval
         required: true
         type: string
       approved_sha:
@@ -15,7 +31,7 @@ on:
         type: boolean
         default: false
       remaining:
-        description: Exact current shared plan remaining before calls (6-500)
+        description: Exact current shared plan remaining before calls (cap 2 or 6, max 500)
         required: true
         type: string
       proof_utc:
@@ -33,7 +49,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   probe:
-    if: github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && vars.CITO_GAP_ENABLED == 'on' && inputs.approval == 'CITO CDB GAP 6' && inputs.approved_sha == github.sha && inputs.free_no_concurrent_confirmed == true
+    if: github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && ((inputs.mode == 'gap' && vars.CITO_GAP_ENABLED == 'on' && inputs.approval == 'CITO CDB GAP 6') || (inputs.mode == 'bulk_probe' && vars.CITO_BULK_ENABLED == 'on' && inputs.approval == 'CITO RAPIDAPI BULK 2')) && inputs.selected_account_confirmed == true && inputs.approved_sha == github.sha && inputs.free_no_concurrent_confirmed == true
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -54,6 +70,7 @@ jobs:
           python -m pip install -r api/requirements-train.txt
           python -m unittest discover -s tests -p test_cito_archive_gap_pilot.py
       - name: Mint independent private data reader
+        if: inputs.mode == 'gap'
         id: read_token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349
         with:
@@ -63,6 +80,7 @@ jobs:
           repositories: tbt-data
           permission-contents: read
       - name: Read and verify coherent canonical snapshot
+        if: inputs.mode == 'gap'
         env:
           GH_TOKEN: "${{ steps.read_token.outputs.token }}"
         run: |
@@ -78,10 +96,14 @@ jobs:
           owner: BackstageTalks
           repositories: tbt-data
           permission-contents: write
-      - name: Reserve provider window and measure aggregate gap yield
+      - name: Reserve provider window and measure aggregate only
         env:
           GH_TOKEN: "${{ steps.reserve_token.outputs.token }}"
-          CITO_RAPIDAPI_KEY: "${{ secrets.CITO_RAPIDAPI_KEY }}"
+          CITO_RAPIDAPI_KEY: "${{ secrets[inputs.key_alias] }}"
+          CITO_KEY_ALIAS: "${{ inputs.key_alias }}"
+          CITO_SELECTED_ACCOUNT_CONFIRMED: "${{ inputs.selected_account_confirmed }}"
+          CITO_MODE: "${{ inputs.mode }}"
+          CITO_BULK_ENABLED: "${{ vars.CITO_BULK_ENABLED }}"
           CITO_GAP_ENABLED: "${{ vars.CITO_GAP_ENABLED }}"
           CITO_APPROVAL: "${{ inputs.approval }}"
           CITO_APPROVED_SHA: "${{ inputs.approved_sha }}"
