@@ -49,8 +49,8 @@ def test_lowest_price():
 
 
 def test_league_of_a_pick():
-    for league in ("Czech Liga Pro","TT Cup"):
+    for league in ("Czech Liga Pro","TT Cup","Setka Cup"):
         assert validate(board(row(league=league)),NOW)
-    for league in ("Setka Cup","",None,1):
+    for league in ("Unknown League","",None,1):
         with pytest.raises(ValueError):
             validate(board(row(league=league)),NOW)

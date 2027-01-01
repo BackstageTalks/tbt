@@ -131,3 +131,26 @@ def test_a_czech_price_waits_for_the_slovak_one():
     tt_push.with_priced(table, dict(day="2026-12-22", winners={"2026-12-22": [base]}), NOW)
     assert names(10, "Tipsport") == []
     assert names(20, "Tipsport", "Niké SK") == ["Ráno", "Nový"]
+
+
+def test_setka_offer_results_and_added_notice():
+    from tbt.services import tt_board
+    pick = row("A", league="Setka Cup", added=True, rank=1, probability=.8, price=1.6, book="Fortuna SK")
+    board = dict(day=str(tt_board.betting_day(NOW)), items=[pick], generated=NOW.isoformat())
+    tt_board.validate_day(board, NOW)
+    sent, _ = run(Table(), [pick], [device()])
+    assert len(sent) == 1
+    pick["score"] = [3, 1]
+    tt_board.validate_day(board, NOW)
+    assert tt_board.results_view(board, NOW, 24, open_rows=False)["items"] == [pick]
+    assert not tt_push.due(board, NOW)
+
+
+def test_setka_is_separate_from_same_time_and_display_names():
+    table = Table()
+    previous = row("A", added=True, league="TT Cup")
+    new = dict(previous, league="Setka Cup")
+    sent, _ = run(table, [previous, new], [device()])
+    assert len(sent) == 2
+    assert len({body["tag"] for _, body, _ in sent}) == 2
+    assert not run(table, [previous, new], [device()])[0]
