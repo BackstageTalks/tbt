@@ -272,7 +272,7 @@ def main():
                         }""")
                         assert ace_caption and ace_caption['value'] == '9.62', (width, ace_caption)
                         assert ace_caption['display'] == 'none', (width, ace_caption)
-                        assert ace_caption['gap'] == '12px', (width, ace_caption)
+                        assert ace_caption['gap'] == '8px', (width, ace_caption)
                         assert 'PROJEKCIA' in ace_caption['labelContent'], (width, ace_caption)
 
                     if width <= 600:
