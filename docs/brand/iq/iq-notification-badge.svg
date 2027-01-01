@@ -1,14 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="14.0 13.1 103.1 103.1"><title>Original BlinQ iQ monochrome footprint</title><defs>
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="16.7 15.5 98.4 98.4"><title>Original BlinQ iQ monochrome footprint</title><defs>
   <mask id="aball"><rect width="128" height="128" fill="white"/><path d="M24.1 26.4C27.5 31.7 27.5 38.3 24.1 43.6M37.1 26.4C33.7 31.7 33.7 38.3 37.1 43.6" stroke="black" stroke-width="1.1" fill="none"/></mask>
   <clipPath id="anet"><circle cx="70" cy="61.5" r="22.2"/></clipPath>
   <mask id="athroat"><rect width="128" height="128" fill="white"/><path d="M66.3 89.2H73.7L75.1 94.2H64.9Z" fill="black"/></mask>
   </defs>
   <g fill="#ffffff">
-  <g transform="translate(-4 0)">
+  <g transform="translate(-2 0)">
   <circle cx="30.6" cy="35" r="10.4" mask="url(#aball)"/>
   <rect x="24.2" y="49.2" width="12.8" height="39.7" rx="1.4"/>
   </g>
-  <g transform="translate(3 0)">
+  <g transform="translate(1.5 0)">
   <g transform="rotate(-44 70 61.5) translate(70 61.5) scale(.98 1.075) translate(-70 -61.5)">
     <g mask="url(#athroat)">
       <path d="M57 83.3C60.8 87.6 62.9 91.9 64.3 96.5H75.7C77.1 91.9 79.2 87.6 83 83.3Z"/>
