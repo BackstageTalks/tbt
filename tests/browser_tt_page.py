@@ -58,8 +58,8 @@ def main():
             page.evaluate("document.querySelector('#ttNavLink').click()")
             page.wait_for_selector('[data-tt-rank="5"]')
             assert page.url.endswith('#tt') and page.title() == 'Stolný tenis · BlinQ'
-            markets = ['TOP', 'LOCKS', 'SETY', 'BODY', 'BODY 1. SET', 'HANDICAP', 'HANDICAP 1. SET']
-            cards = ['TOP', 'LOCKS']  # markets without published predictions stay off the web
+            markets = ['EXTRA', 'DAILY', 'SETY', 'BODY', 'BODY 1. SET', 'HANDICAP', 'HANDICAP 1. SET']
+            cards = ['EXTRA', 'DAILY']  # markets without published predictions stay off the web
             assert page.evaluate(names) == cards
             assert page.locator('#dashboardHero').is_visible() and page.locator('#dashboardKpis').is_visible()
             assert {t.strip().lower() for t in page.locator('.tt-detail').all_inner_texts()} == {'detail'}

@@ -3875,7 +3875,7 @@
   // The other markets stay hidden on the web until TTBT publishes them: add their id to TT_READY then. Admin → Stolný tenis sets names, cards and levels
   // in dashboard.tt_hub; the API enforces the same rule: 'all', 'locked', 'hidden' or a row count.
   const TT_READY=['daily','winner'];
-  function ttMarkets(){return {daily:'TOP',winner:'LOCKS',sets:lcopy('SETS','SETY','SETY'),points:lcopy('POINTS','BODY','BODY'),first_points:lcopy('POINTS SET 1','BODY 1. SET','BODY 1. SET'),handicap:'HANDICAP',first_handicap:lcopy('HANDICAP SET 1','HANDICAP 1. SET','HANDICAP 1. SET')};}
+  function ttMarkets(){return {daily:'EXTRA',winner:'DAILY',sets:lcopy('SETS','SETY','SETY'),points:lcopy('POINTS','BODY','BODY'),first_points:lcopy('POINTS SET 1','BODY 1. SET','BODY 1. SET'),handicap:'HANDICAP',first_handicap:lcopy('HANDICAP SET 1','HANDICAP 1. SET','HANDICAP 1. SET')};}
   function ttCards(){return [...Object.keys(ttMarkets()),'results'];}
   function ttCard(id){return state.ui?.dashboard?.tt_hub?.tabs?.[id]||{};}
   function ttCardName(id){return ttMarkets()[id]||lcopy('Results','Výsledky','Výsledky');}
@@ -4231,8 +4231,8 @@
     const cards=metricCards([
       [publicText('Record'),`${m.wins}-${m.n-m.wins}-${voids}`,lcopy('WIN - LOSS - VOID','VÝHRA - PREHRA - VOID','VÝHRA - PREHRA - VOID')],
       [publicText('Hit rate'),m.n?pct(m.hit):'—',lcopy('settled predictions','vyhodnotené predikcie','vyhodnocené predikce')],
-      ...(!verified&&(category==='winner'||(category==='all'&&!priceN))?[]:[[publicText('Avg Odds'),priceN?priced.avg.toFixed(2):'—',verified?sportYieldCaption(priced):lcopy('TOP only','Iba TOP','Pouze TOP')],
-      ['ROI',priceN?pct(priced.roi):'—',verified?sportYieldCaption(priced):lcopy('1u per settled TOP prediction','1u na každú vyhodnotenú TOP predikciu','1u na každou vyhodnocenou TOP predikci')],
+      ...(!verified&&(category==='winner'||(category==='all'&&!priceN))?[]:[[publicText('Avg Odds'),priceN?priced.avg.toFixed(2):'—',verified?sportYieldCaption(priced):lcopy('EXTRA only','Iba EXTRA','Pouze EXTRA')],
+      ['ROI',priceN?pct(priced.roi):'—',verified?sportYieldCaption(priced):lcopy('1u per settled EXTRA prediction','1u na každú vyhodnotenú EXTRA predikciu','1u na každou vyhodnocenou EXTRA predikci')],
       [verified?'YIELD':publicText('Units'),priceN?`${priced.profit>=0?'+':''}${priced.profit.toFixed(2)}u`:'—',verified?sportYieldCaption(priced):lcopy('settled profit','vyhodnotený zisk','vyhodnocený zisk')]]),
       resultsSample(m.n,rows.length,issued.length)]);
     if(!rows.length)return filters+cards+'<div class="state-card ux-empty-results"><div role="status">'+escapeHtml(lcopy('No settled TT predictions in this period.','V tomto období nie sú vyhodnotené TT predikcie.','V tomto období nejsou vyhodnocené TT predikce.'))+'</div></div>';
@@ -6891,7 +6891,7 @@
     const levels=membershipHierarchy,below=levels.filter(plan=>!ttPageOpen(plan)),rows=ttCards().map(id=>{
       const card=ttCard(id),on=card.enabled!==false,name=ttCardName(id);
       const choices=[['all',id==='results'?'ZOBRAZIŤ':'VŠETKO'],...(TT_READY.includes(id)?[1,2,3,5,10].map(n=>[n,'PRVÉ '+n]):[]),['locked','ZAMKNÚŤ'],['hidden','SKRYŤ']];
-      const status=({daily:'Dnešné TT tipy s kurzom',winner:'Najistejší víťazi dňa, bez jednotiek a ROI. Prístup ako TOP, kým ho nezmeníš.',results:'Podstránka #resultstt'})[id]||'Na webe skryté, kým nebudú overené predikcie';
+      const status=({daily:'Dnešné TT tipy s kurzom',winner:'Najistejší víťazi dňa, bez jednotiek a ROI. Prístup ako EXTRA, kým ho nezmeníš.',results:'Podstránka #resultstt'})[id]||'Na webe skryté, kým nebudú overené predikcie';
       return `<div class="admin-tt-row${on?'':' is-off'}" data-admin-tt-row="${id}">
         <div class="admin-tt-name"><strong>${escapeHtml(name)}</strong><small>${status}</small></div>
         <label class="admin-switch-compact"><input type="checkbox" data-admin-tt="enabled" data-admin-tt-card="${id}" ${on?'checked':''}><span>Na webe</span></label>
