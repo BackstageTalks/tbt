@@ -2785,6 +2785,13 @@ def live_radar(req):
         logging.exception("Comeback LIVE Radar scan failed");return response({"error":"live_radar_unavailable"},503)
 
 
+@app.route(route="v1/internal/allsports-quota/{action}", methods=["POST"])
+def internal_allsports_quota(req):
+    # Separate provider-specific service, disabled unless both flags are true.
+    from tbt.services.allsports_quota_route import http_handler
+    return http_handler(req, req.route_params.get("action"), response)
+
+
 @app.route(route="v1/internal/api-budget/reserve", methods=["GET", "POST"])
 def internal_api_budget_reserve(req):
     """Secret-protected read-only status (GET) and atomic reservation (POST)."""
