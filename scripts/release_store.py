@@ -96,6 +96,13 @@ def _run_gh(args, *, max_attempts=3):
         if status in (401, 403, 404, 429) or re.search(r"\bHTTP\s+(401|403|404|429)\b", stderr, re.I):
             return result
         transient = bool(_TRANSIENT_GH_ERROR.search(stderr))
+        # Retry truncated CLI responses only on explicit reads. Mutations
+        # (especially PATCH) have separate identity-based reconciliation.
+        if (list(args[:2]) in (["release", "view"], ["repo", "view"])
+                or (args[0] == "api" and not any(
+                    str(a).startswith(("-X", "--method", "-f", "-F", "--field",
+                                      "--raw-field", "--input")) for a in args[1:]))):
+            transient |= "unexpected end of JSON input" in stderr
         if list(args[:2]) == ["release", "upload"]:
             transient |= bool(re.search(r"HTTP (?:409|422)\b", stderr, re.I))
         attempt += 1

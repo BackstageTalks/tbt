@@ -148,6 +148,7 @@ from tbt.services.result_exclusions import (
     apply_result_exclusions,
 )
 from tbt.providers.rapidapi import RapidTennisClient
+from tbt.providers.budget import RequestBudgetExceeded
 from tbt.providers.quota_clock import PROVIDER_BUDGET_WINDOW
 from tbt.providers.shared_budget import (
     reserve as reserve_shared_api_budget,
@@ -2624,10 +2625,10 @@ def _run_live_radar(*,force:bool=False,publish:bool=True)->dict:
             try:
                 try:
                     live_events=client.live_events()
-                except SharedBudgetExhausted:
+                except (SharedBudgetExhausted, RequestBudgetExceeded) as pause:
                     # Normal economic pause: no paid calls, no fabricated signals.
                     scan=scan_comeback_radar(feed_payload,[])
-                    scan["provider_skipped_reason"]="shared_budget_exhausted"
+                    scan["provider_skipped_reason"]=("shared_budget_exhausted" if isinstance(pause, SharedBudgetExhausted) else "provider_budget_paused")
                     scan["budget_paused"]=True
                 else:
                     scan=scan_comeback_radar(feed_payload,live_events)
@@ -2659,8 +2660,8 @@ def _run_live_radar(*,force:bool=False,publish:bool=True)->dict:
                             odds_payloads[eid]=odds
                             with _LIVE_ODDS_CACHE_LOCK:
                                 _LIVE_ODDS_CACHE[eid]=(time.monotonic(),odds)
-                        except SharedBudgetExhausted:
-                            scan["odds_paused_reason"]="shared_budget_exhausted"
+                        except (SharedBudgetExhausted, RequestBudgetExceeded) as pause:
+                            scan["odds_paused_reason"]=("shared_budget_exhausted" if isinstance(pause, SharedBudgetExhausted) else "provider_budget_paused")
                             break
                         except Exception as exc:
                             logging.info("Set-2 odds unavailable for %s: %s",eid,exc.__class__.__name__)

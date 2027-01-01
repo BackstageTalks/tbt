@@ -323,6 +323,16 @@ class CreateOnlyArchiveTest(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertNotIn('"sha"', calls[0])
 
+    def test_delayed_visibility_only_retries_get(self):
+        import hashlib
+        import json
+        sha = hashlib.sha1(b"blob 1\0x").hexdigest()
+        good = self.reply(out=json.dumps({"content": {"sha": sha}}))
+        result, calls = self.run_put([good], [self.reply(1, err="HTTP 404"),
+                                             self.reply(out="stale"), self.reply(out=sha)])
+        self.assertIs(result, True)
+        self.assertEqual(len(calls), 1)
+
     def test_existing_path_is_never_replaced(self):
         result, calls = self.run_put([self.reply(1, err="gh: (HTTP 422)")], [self.reply(out="old")])
         self.assertIs(result, False)
@@ -349,7 +359,7 @@ class ArchiveBudgetTest(unittest.TestCase):
         with (patch.dict(s.os.environ, {"GH_TOKEN": "fixture"}, clear=True),
               patch.object(s.time, "time", return_value=1000),
               patch.object(s.subprocess, "run") as run):
-            def core(left=16, reset=1200):
+            def core(left=19, reset=1200):
                 return json.dumps(dict(limit=5000, remaining=left, reset=reset))
 
             run.return_value.stdout = core()
@@ -358,9 +368,9 @@ class ArchiveBudgetTest(unittest.TestCase):
             self.assertTrue(run.call_args.kwargs["check"])
             with self.assertRaisesRegex(RuntimeError, "insufficient"):
                 s.require_archive_capacity(before_reservation=True)
-            run.return_value.stdout = core(34)
+            run.return_value.stdout = core(40)
             s.require_archive_capacity(before_reservation=True)
-            for raw in (core(15), core(5001), core(True), core(reset=999), "fixture", "{}", "null"):
+            for raw in (core(18), core(5001), core(True), core(reset=999), "fixture", "{}", "null"):
                 run.return_value.stdout = raw
                 with self.assertRaises(RuntimeError) as err:
                     s.require_archive_capacity()
@@ -423,7 +433,7 @@ class ArchiveBudgetTest(unittest.TestCase):
         helper = CreateOnlyArchiveTest()
         sha = hashlib.sha1(b"blob 1\0x").hexdigest()
         good = helper.reply(out=json.dumps({"content": {"sha": sha}}))
-        result, calls = helper.run_put([good], [helper.reply(out="wrong")])
+        result, calls = helper.run_put([good], [helper.reply(out="wrong")] * 4)
         self.assertIn("readback mismatch", result)
         self.assertEqual(len(calls), 1)
 

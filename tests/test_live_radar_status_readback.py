@@ -77,3 +77,20 @@ def test_unavailable_persistent_heartbeat_fails_closed(monkeypatch):
     setup(monkeypatch, {})
     monkeypatch.setattr(function_app, "load_live_worker_status", lambda: None)
     assert payload(function_app.internal_live_radar_status(Request()))["error"] == "live_heartbeat_missing"
+
+def test_provider_stop_preserves_last_good_scan(monkeypatch):
+    from unittest.mock import Mock
+    app = function_app
+    client = Mock()
+    client.live_events.side_effect = app.RequestBudgetExceeded("rollover")
+    monkeypatch.setattr(app, "RapidTennisClient", lambda *a, **kw: client)
+    monkeypatch.setattr(app, "read_feed", lambda *_: {"prime_picks": [{}]})
+    monkeypatch.setattr(app, "prime_radar_eligible", lambda _: True)
+    monkeypatch.setattr(app, "scan_comeback_radar", lambda *_: {"scanned_at": "test"})
+    monkeypatch.setattr(app, "publish_radar_signals", Mock())
+    cached = app._LIVE_RADAR_CACHE
+    result = app._run_live_radar(force=True, publish=True)
+    assert result["budget_paused"]
+    assert app._LIVE_RADAR_CACHE is cached
+    app.publish_radar_signals.assert_not_called()
+    client.live_events.assert_called_once()

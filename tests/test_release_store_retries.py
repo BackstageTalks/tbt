@@ -276,3 +276,15 @@ def test_history_inventory_is_uploaded_after_parquets_and_before_checksum(
     with pytest.raises(RuntimeError, match="HTTP 500"):
         store.upload_bundle([parquet, inventory, progress])
     assert sent == [["history-2026.parquet", "download_progress.json"]]
+
+
+def test_truncated_cli_retries_reads_only(monkeypatch):
+    from unittest.mock import Mock
+    bad = subprocess.CompletedProcess([], 1, "", "unexpected end of JSON input")
+    good = subprocess.CompletedProcess([], 0, "ok", "")
+    run = Mock(side_effect=[bad, good, bad])
+    monkeypatch.setattr(release_store.subprocess, "run", run)
+    monkeypatch.setattr(release_store.time, "sleep", lambda _: None)
+    assert release_store.gh("api", "repos/a/b") == "ok"
+    assert release_store._run_gh(["api", "--method", "PATCH", "repos/a/b"]).returncode == 1
+    assert run.call_count == 3

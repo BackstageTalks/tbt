@@ -29,7 +29,11 @@ def test_worker_supports_native_and_manual_dispatch():
     assert 'workflow_dispatch:' in WORKFLOW
     assert "cron: '0 * * * *'" in WORKFLOW
     assert 'for scan in 1 2 3 4 5 6' in WORKFLOW
-    assert 'sleep 50' in WORKFLOW
+    assert '(scan - 1) * 50' in WORKFLOW
+    assert 'cancel-in-progress: false' in WORKFLOW
+    assert '2207' in WORKFLOW and '2210' in WORKFLOW
+    assert '.budget_paused == true' in WORKFLOW
+    assert '--retry-all-errors' not in WORKFLOW
     assert 'X-Blinq-Worker-Token' in WORKFLOW
     assert "github.event_name == 'workflow_dispatch'" in WORKFLOW
     assert 'data-autofill.yml' not in WORKFLOW, 'LIVE worker must not launch competing data writers'

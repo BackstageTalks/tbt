@@ -11,16 +11,17 @@ permissions:
 
 concurrency:
   group: blinq-live-radar-worker
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   live-radar:
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && vars.BLINQ_NATIVE_SCHEDULES_ENABLED == 'true')
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - name: Scan LIVE tennis roughly every 50 seconds
         env:
+          GH_TOKEN: ${{ github.token }}
           BLINQ_BASE_URL: ${{ vars.BLINQ_PUBLIC_BASE_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net' }}
           BLINQ_LIVE_WORKER_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
         shell: bash
@@ -28,19 +29,38 @@ jobs:
           set -euo pipefail
           test -n "$BLINQ_LIVE_WORKER_TOKEN" || { echo 'Missing BLINQ_LIVE_WORKER_TOKEN GitHub secret'; exit 1; }
           base="${BLINQ_BASE_URL%/}"
+          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+          [[ "$created" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || exit 1
+          dispatched=$(date -u -d "$created" +%s)
+          start=$SECONDS
           for scan in 1 2 3 4 5 6; do
+            # Absolute cadence prevents request duration from accumulating.
+            due=$((start + (scan - 1) * 50))
+            if (( SECONDS < due )); then sleep "$((due - SECONDS))"; fi
+            if (( SECONDS - start >= 285 )); then break; fi
+            age=$(( $(date -u +%s) - dispatched ))
+            if (( age < 0 || age >= 285 )); then
+              echo "::notice::Outside dispatch window, no further scans"
+              exit 0
+            fi
+            minute=$(date -u +%H%M)
+            if (( 10#$minute >= 2207 && 10#$minute < 2210 )); then
+              echo "::notice::Scheduled provider rollover pause"
+              break
+            fi
             echo "LIVE radar scan $scan/6"
-            curl --fail-with-body --silent --show-error \
-              --retry 2 --retry-delay 2 --retry-all-errors --max-time 45 \
-              -X POST \
-              -H "X-Blinq-Worker-Token: $BLINQ_LIVE_WORKER_TOKEN" \
-              "$base/api/v1/internal/live-radar-worker"
-            echo
-            if [[ "$scan" != "6" ]]; then sleep 50; fi
+            curl --fail-with-body --silent --show-error --max-time 45 \
+              -X POST -H "X-Blinq-Worker-Token: $BLINQ_LIVE_WORKER_TOKEN" \
+              "$base/api/v1/internal/live-radar-worker" -o "$RUNNER_TEMP/scan.json"
+            if jq -e '.budget_paused == true' "$RUNNER_TEMP/scan.json" >/dev/null; then
+              echo "::error::LIVE budget paused. No further scans in this run."
+              exit 1
+            fi
+            jq -e '.ok == true and .heartbeat_persisted == true' "$RUNNER_TEMP/scan.json" >/dev/null
           done
           # Independent Azure storage/ledger GET: the POST acknowledgment alone
           # does not prove the heartbeat can be read back or quota is healthy.
-          curl --fail-with-body --silent --show-error --max-time 15 \
+          curl --fail-with-body --silent --show-error --retry 2 --max-time 15 \
             -H "X-Blinq-Worker-Token: $BLINQ_LIVE_WORKER_TOKEN" \
             "$base/api/v1/internal/live-radar-status" \
             -o /tmp/blinq-live-status.json
