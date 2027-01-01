@@ -90,7 +90,7 @@ def test_no_default_execution(monkeypatch):
 
 
 def test_audit_checks_complete_identity_inventory_and_snapshot_pin(monkeypatch):
-    entries={y:{"asset":f"history-{y}.parquet","rows":1} for y in ("2021","2022","2023")}
+    entries={y:{"asset":f"history-{y}.parquet","rows":1} for y in ("2019",*m.CENSUS_YEARS,"2027")}
     checks=[]
     def snapshot(*_):
         checks.append(True)
@@ -110,9 +110,12 @@ def test_audit_checks_complete_identity_inventory_and_snapshot_pin(monkeypatch):
     monkeypatch.setattr(m,"register_identity",lambda row,y,store:seen.append(y))
     monkeypatch.setattr(m,"dimensions",lambda r:("atp","Challenger","singles","hard","unknown"))
     monkeypatch.setattr(m,"reason",lambda r,d:("eligible","finished_singles"))
+    monkeypatch.setattr(m,"add_census",lambda groups,scope,row:scope.update(scanned=1,held_unclassified=1))
     r=m.audit(Path("/synthetic"),Path("/synthetic/receipt"))
-    assert seen == ["2021","2022","2023"] and len(checks)==2
+    assert seen == ["2019",*m.CENSUS_YEARS,"2027"] and len(checks)==2
     assert r["provider_calls"]==r["canonical_writes"]==0 and r["import_ready"] is False
+    assert set(r["core_census_2020_26"]) == set(m.CENSUS_YEARS)
+    assert r["core_census_2020_26"]["2020"]["scope"]["held_unclassified"] == 1
     assert r["year_counts"]["2022"]["corroborated_candidate_cells"]==3
     assert r["year_counts"]["2023"]["corroborated_candidate_cells"]==3
     def changed(*_):
@@ -121,3 +124,36 @@ def test_audit_checks_complete_identity_inventory_and_snapshot_pin(monkeypatch):
     monkeypatch.setattr(m,"checked_snapshot",changed)
     with unittest.TestCase().assertRaisesRegex(ValueError,"Snapshot changed"):
         m.audit(Path("/synthetic"),Path("/synthetic/receipt"))
+
+
+def test_census_scope_reconciles_exclusions(monkeypatch):
+    from collections import defaultdict
+    groups = defaultdict(m.Cohort)
+    scope = Counter()
+    r = fixture()
+    for tier in ("ITF-M","doubles","unclassified","UTR-M"):
+        monkeypatch.setattr(m,"dimensions",lambda row:("atp",tier,"singles","hard","unknown"))
+        m.add_census(groups,scope,r)
+    malformed=fixture()
+    malformed["stats_json"]=False
+    m.add_census(groups,scope,malformed)
+    report=m.census_report(groups,scope)
+    assert report["groups"] == []
+    assert report["scope"] == {"scanned":5,"excluded_itf":1,"excluded_doubles":1,
+        "held_unclassified":1,"excluded_other_tier":1,"held_malformed":1}
+    scope["scanned"] += 1
+    with unittest.TestCase().assertRaisesRegex(ValueError,"row accounting"):
+        m.census_report(groups,scope)
+
+
+def test_workflow_explicit_gate_only():
+    workflow=(Path(__file__).resolve().parents[1] /
+              ".github/workflows/audit-cdb-ch-native-total-aliases.yml").read_text()
+    assert "workflow_dispatch:" in workflow and "schedule:" not in workflow
+    assert "pull_request:" not in workflow and "push:" not in workflow
+    assert "permission-contents: read" in workflow
+    assert "BLINQ_CDB_CH_ALIAS_AUDIT_ENABLED" in workflow
+    assert "CDB CORE GAP AUDIT READ ONLY" in workflow
+    assert '[[ "$APPROVED_SHA" == "$GITHUB_SHA" ]]' in workflow
+    assert "--confirm-read-only" in workflow and "download_stable_cdb.py" in workflow
+    assert "upload-artifact" not in workflow and "RAPIDAPI" not in workflow

@@ -1,4 +1,4 @@
-"""Read-only, explicit-opt-in audit of legacy point-total aliases in 2022–23 CH.
+"""Read-only opt-in core-stat gap census (2020–26) plus CH alias audit (2022–23).
 
 Reuse the #2355 snapshot/identity/eligibility validators. The report is
 aggregate-only; no provider transport, workflow, archive or canonical write.
@@ -9,7 +9,7 @@ receipts; exact receipt/lineage must still be verified before an intake draft.
 from __future__ import annotations
 
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime
 import json
 from pathlib import Path
@@ -17,12 +17,17 @@ from pathlib import Path
 import _bootstrap  # noqa: F401
 import pyarrow.parquet as pq
 
-from cdb_coverage_inventory import (checked_snapshot, decode, dimensions, identifier,
+from cdb_coverage_inventory import (CORE, COUNTS, Cohort, metrics, checked_snapshot, decode, dimensions, identifier,
                                     positive_provider_aliases, reason, register_identity,
                                     stat_valid)
 from tbt.services.cdb_fill_fields import TOLERANCE
 
 YEARS = ("2022", "2023")
+CENSUS_YEARS = tuple(str(y) for y in range(2020, 2027))
+ATP_WTA_TIERS = frozenset(("ATP Grand Slam", "Masters 1000", "ATP 500", "ATP 250",
+    "ATP Tour (historical)", "WTA Grand Slam", "WTA 1000", "WTA 500", "WTA 250",
+    "WTA 125", "WTA International", "WTA Premier", "WTA Premier Mandatory",
+    "WTA Premier 5", "Challenger"))
 LEGACY = tuple(f"p{side}_{metric}_points_total"
                for side in (1, 2) for metric in ("service", "return"))
 
@@ -133,10 +138,47 @@ def add(counter, row):
         counter["corroborated_candidate_cells"] += len(missing)
 
 
+def add_census(groups, scope, row):
+    """Reuse canonical #2355 definitions; never assume unclassified means non-ITF."""
+    scope["scanned"] += 1
+    if row["provider_context_json"] is False or row["stats_json"] is False:
+        scope["held_malformed"] += 1
+        return
+    tour, tier, discipline, *_ = dimensions(row)
+    if tier == "unclassified" or tour == "unknown":
+        scope["held_unclassified"] += 1
+    elif tier in {"ITF-M", "ITF-W"}:
+        scope["excluded_itf"] += 1
+    elif tier == "doubles":
+        scope["excluded_doubles"] += 1
+    elif tier not in ATP_WTA_TIERS:
+        scope["excluded_other_tier"] += 1
+    else:
+        scope["classified_scope"] += 1
+        groups[(tour, tier)].add(row, discipline)
+
+
+def census_report(groups, scope):
+    result = []
+    for group, cohort in sorted(groups.items()):
+        report = cohort.result(group)
+        fields = {k: metrics(report["fields"]["stats." + k]) for k in sorted(CORE)}
+        core = [sum(report["fields"]["stats." + k][i] for k in CORE)
+                for i in range(len(COUNTS))]
+        result.append({"tour": group[0], "tier": group[1], "rows": report["rows"],
+                       "states": report["states"], "reasons": report["reasons"],
+                       "complete_core_matches": report["complete_10"],
+                       "core_cells": metrics(core), "fields": fields})
+    if sum(g["rows"] for g in result) != scope["classified_scope"] or (
+        sum(v for k, v in scope.items() if k != "scanned") != scope["scanned"]):
+        raise ValueError("Core census row accounting mismatch")
+    return {"scope": dict(scope), "groups": result}
+
+
 def audit(root, receipt):
     pin, generated, years = checked_snapshot(root, receipt)
-    if any(y not in years for y in YEARS):
-        raise ValueError("Both historical partitions required")
+    if any(y not in years for y in CENSUS_YEARS):
+        raise ValueError("All 2020–26 historical partitions required")
     # Same repository-wide identity uniqueness as #2355; cannot hide duplicate
     # native IDs on another year by only scanning the target cohorts.
     seen = (set(), set())
@@ -146,18 +188,24 @@ def audit(root, receipt):
              "invalid_nonnull_legacy_total_cells", "matches_with_legacy_total_gap",
              "corroborated_candidate_matches", "corroborated_candidate_cells")
     counters = {y: Counter({k: 0 for k in fixed}) for y in YEARS}
+    groups = {y: defaultdict(Cohort) for y in CENSUS_YEARS}
+    scope = {y: Counter({k: 0 for k in ("scanned", "held_malformed", "held_unclassified",
+        "excluded_itf", "excluded_doubles", "excluded_other_tier", "classified_scope")})
+             for y in CENSUS_YEARS}
     for y, entry in sorted(years.items()):
         p = pq.ParquetFile(root / entry["asset"])
         if p.metadata.num_rows != entry["rows"]:
             raise ValueError("Partition row count mismatch")
-        columns = None if y in YEARS else ["match_id", "scheduled_at", "provider_context_json"]
+        columns = None if y in CENSUS_YEARS else ["match_id", "scheduled_at", "provider_context_json"]
         for batch in p.iter_batches(columns=columns, batch_size=2048):
             for row in batch.to_pylist():
                 row["provider_context_json"] = decode(row["provider_context_json"])
                 register_identity(row, y, seen)
-                if y in YEARS:
+                if y in CENSUS_YEARS:
                     row["stats_json"] = decode(row["stats_json"])
-                    add(counters[y], row)
+                    add_census(groups[y], scope[y], row)
+                    if y in YEARS:
+                        add(counters[y], row)
     after = checked_snapshot(root, receipt)
     if after != (pin, generated, years):
         raise ValueError("Snapshot changed during audit")
@@ -168,9 +216,12 @@ def audit(root, receipt):
                 or c["missing_legacy_total_cells"] != c["corroborated_candidate_cells"]
                    + sum(v for k, v in c.items() if k.startswith("held_gap_cells_"))):
             raise ValueError("Aggregate accounting mismatch")
-    return {"schema": 1, "snapshot_manifest_sha256": pin, "data_as_of_utc": generated,
+    if any(scope[y]["scanned"] != years[y]["rows"] for y in CENSUS_YEARS):
+        raise ValueError("Core census partition accounting mismatch")
+    return {"schema": 2, "snapshot_manifest_sha256": pin, "data_as_of_utc": generated,
             "provider_calls": 0, "canonical_writes": 0, "import_ready": False,
             "method": "CH_2022_23_legacy_totals_only_native_corroboration_v1",
+            "core_census_2020_26": {y: census_report(groups[y], scope[y]) for y in CENSUS_YEARS},
             "year_counts": {y: dict(c) for y, c in counters.items()}}
 
 
