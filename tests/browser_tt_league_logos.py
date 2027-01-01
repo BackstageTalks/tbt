@@ -57,10 +57,16 @@ def route_request(route, before=False, broken=False):
         static_route(route)
 
 
-def verify_rows(page, cells, *, broken=False):
+def verify_rows(page, cells, *, broken=False, results=False):
     assert cells.count() == len(LEAGUES), cells.count()
     for i, (_, name, filename) in enumerate(LEAGUES):
-        cell = cells.nth(i)
+        # Results display the latest fixture first.
+        cell = cells.nth(len(LEAGUES) - 1 - i if results else i)
+        cell.scroll_into_view_if_needed()
+        if name == "TT Cup":
+            assert cell.locator('.country-flag[title="CZ"]').is_visible()
+            assert cell.locator(".country-flag img").evaluate("el => el.naturalWidth > 0")
+            assert "CZE" in cell.locator(".hub-tournament-copy").inner_text()
         assert cell.locator(".hub-tournament-copy b").inner_text() == name
         badge = cell.locator(".hub-tournament-logo")
         img = badge.locator("[data-tournament-logo]")
@@ -77,7 +83,7 @@ def verify_rows(page, cells, *, broken=False):
         else:
             assert img.count() == 0
             assert badge.inner_text() == "TT"
-        if i in (1, 2, 5, 6):
+        if i in (1, 5, 6):
             assert not cell.locator(".country-flag").count()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
 
@@ -112,7 +118,7 @@ def main():
                 if before:
                     assert not page.locator(selectors + " img[data-tournament-logo]").count()
                 else:
-                    verify_rows(page, page.locator(selectors), broken=broken)
+                    verify_rows(page, page.locator(selectors), broken=broken, results=True)
                     assert {urlparse(url).path for url in logo_urls} == {
                         ASSETS+f for _, _, f in LEAGUES if f
                     }, logo_urls
