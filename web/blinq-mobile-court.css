@@ -150,15 +150,25 @@
     margin-top:0 !important;
   }
 
-  /* The PROJEKCIA label is a generated ::before flex item.
-     Give the number its own breathing room rather than rendering PROJEKCIA9.62. */
+  /* Match the pick caption and keep the forecast distinct from the odds. */
   body#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin)
   #dailyHub:is([data-tab="ace"],[data-tab="ace_winner"],[data-tab="double_faults"]) .daily-hub-table tbody tr:not(.hub-row-locked)[data-hub-market] > td:nth-child(7) {
-    column-gap:12px !important;
+    padding:7px 0 0 !important;
+    align-items:center !important;
+    column-gap:8px !important;
   }
   body#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin)
   #dailyHub:is([data-tab="ace"],[data-tab="ace_winner"],[data-tab="double_faults"]) .daily-hub-table tbody tr:not(.hub-row-locked)[data-hub-market] > td:nth-child(7)::before {
     margin:0 !important; flex:0 0 auto !important; white-space:nowrap !important;
+    font-size:10px !important; font-weight:700 !important; letter-spacing:.03em !important;
+    color:rgba(218,244,232,.72) !important;
+  }
+  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin)
+  #dailyHub:is([data-tab="ace"],[data-tab="ace_winner"],[data-tab="double_faults"]) .daily-hub-table tbody tr:not(.hub-row-locked)[data-hub-market] > td:nth-child(7) .hub-number-stack strong {
+    color:#91e9c2 !important; background:rgba(53,211,149,.10) !important;
+    border:1px solid rgba(95,222,171,.18) !important; border-radius:8px !important;
+    font-size:14px !important; line-height:18px !important; font-weight:750 !important;
+    font-variant-numeric:tabular-nums; padding:2px 8px !important;
   }
 
   /* Aces and double faults already have a mobile PROJEKCIA column heading.

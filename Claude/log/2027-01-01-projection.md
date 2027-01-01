@@ -1,0 +1,1 @@
+Mobile projection caption aligned to the pick with a mint value badge for aces, most aces and double faults. Chrome browser_mobile_projection_cards.py passed mobile geometry and tablet/desktop/admin isolation. Synthetic captures in docs/evidence/2027-01-01-projection. Risk limited to mobile typography. Revert this commit to roll back.
