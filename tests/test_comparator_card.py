@@ -163,3 +163,41 @@ def test_clay_hall_comes_from_the_authorized_fixture_and_has_its_own_cache(monke
     feed.pop("board_upcoming")
     feed["match_statuses"] = {"123": {"status": "win"}}
     assert ask("123") == "hit" and said[-1] is None
+
+    def manual(setting):
+        body = {"player1_id": "11", "player2_id": "22", "tour": "atp", "surface": "clay", "setting": setting}
+        return api.comparator_compare(SimpleNamespace(params={}, get_json=lambda: body))
+
+    assert manual("indoor")["match_context"] == {"setting": "indoor"}
+    assert manual("outdoor")["match_context"] == {"setting": "outdoor"}
+    assert manual("invalid") == {"error": "invalid_setting"}
+    assert "match_context" not in manual(None)
+
+
+def test_form_details_survive_pair_index_without_training(tmp_path, monkeypatch):
+    from test_comparator_runtime import _history, NOW
+    from tbt.models.feature_builder import FeatureBuilder
+    from tbt.services import comparator
+    from tbt.services.comparator_index import build_comparator_index, load_pair_artifact
+    from tbt.services.comparator_runtime import _player_stats
+
+    monkeypatch.setattr(comparator, "export_portable_model", lambda _: {"model_version": "fixture"})
+    history = _history()
+    history[0].tournament = "Test Cup"
+    from types import SimpleNamespace
+    source = comparator.build_serving_artifact(SimpleNamespace(feature_names=["elo_diff"]), history, now=NOW)
+    db = tmp_path / "compare.sqlite3"
+    build_comparator_index(source, db)
+    directory = dict(players=source["players"], generated_at=source["generated_at"], model_version="fixture")
+    pair = load_pair_artifact(db, directory, player1="a", player2="x", tour="atp")
+    state = pair["feature_state"]
+    builder = FeatureBuilder.from_state(state)
+    from dataclasses import replace
+    match = replace(history[0], scheduled_at=NOW, winner_id=None)
+    for key, first, score in [("atp:a", True, "2 : 0"), ("atp:x", False, "0 : 2")]:
+        details = state["players"][key]["form_details"]
+        rows = _player_stats(builder, match, first=first, details=details)["recent_results"]
+        assert len(rows) == 10 and rows[-1]["score"] == score
+        assert rows[-1]["tournament"] == "Test Cup"
+        assert rows[-1]["opponent"] == (match.player2_name if first else match.player1_name)
+        assert [r["played_at"] for r in rows] == sorted(r["played_at"] for r in rows)

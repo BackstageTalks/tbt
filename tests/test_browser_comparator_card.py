@@ -41,6 +41,8 @@ def test_match_card(width):
             if(comparatorOfferFixtureId('22','11','atp','hard')!=='') throw Error('ambiguous identity');
             window.fixture={tour:'atp',surface:'hard',
                 player1:{player_id:'11',name:'Player One',probability:.67,stats:{
+                    recent_results:[{result:'L',surface:'hard'},{result:'W',surface:'clay',
+                    opponent:'Opponent',tournament:'Paris',score:'2 : 1',played_at:'2026-05-30T00:00:00Z'}],
                     days_since_last_match:2,fatigue_7d:{matches:3,sets:7},fatigue_14d:{matches:5,sets:12}}},
                 player2:{player_id:'22',name:'Player Two',probability:.33,stats:{}},
                 match_context:{setting:'outdoor',court_speed:{value:104.2,matches:7},
@@ -49,15 +51,23 @@ def test_match_card(width):
         }""")
         card = page.locator(".comparator-result")
         facts = card.locator(".comparator-match-facts")
-        for text in ("Vonku", "104", "BlinQ %", "1,82", "7 dní", "14 dní", "3 / 7", "5 / 12", "2 dní"):
+        for text in ("Vonku", "104", "Player One · Šanca na výhru v ponuke", "1,82", "7 dní", "14 dní", "3 / 7", "5 / 12", "2 dní"):
             assert text in card.inner_text()
+        assert "Najstarší" in card.inner_text() and "Najnovší" in card.inner_text()
+        assert "Cutoff" not in card.inner_text()
+        latest = card.locator(".comparator-form-chip").last
+        latest.click()
+        assert "30. 05. 2026 · Opponent · 2 : 1 · Paris" in card.inner_text()
+        latest.press("Enter")
+        assert "Opponent" not in card.inner_text()
         assert facts.evaluate("node=>node.scrollWidth <= node.clientWidth")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.evaluate("""() => {
             window.fixture.match_context={};
             document.querySelector('#routePanel').innerHTML=cardTest.comparatorResultHtml(window.fixture);
         }""")
-        assert facts.locator("dd").all_text_contents() == ["--"] * 4
+        assert facts.count() == 0
+        assert "Kurz v ponuke" not in card.inner_text()
         assert card.locator(".point-analysis").count() == 0
         page.evaluate("""() => {
             fixture.match_context.analysis_v2={players:['22','11'],favorite:{matches:[10,22],

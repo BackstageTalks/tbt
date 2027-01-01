@@ -368,6 +368,39 @@ def compare(
     }
 
 
+def _attach_form_details(players, replay, cutoff):
+    """Display metadata only. Do not guess which match belongs to a tied timestamp."""
+    wanted = {
+        (key, row["played_at"]): player
+        for key, player in players.items()
+        for row in player.get("recent", [])[-10:]
+    }
+    for match in replay:
+        if not match.is_completed or match.scheduled_at >= cutoff:
+            continue
+        stamp = match.scheduled_at.astimezone(timezone.utc).isoformat()
+        for side, pid, opponent in (
+            (1, match.player1_id, match.player2_name),
+            (2, match.player2_id, match.player1_name),
+        ):
+            key = FeatureBuilder.player_key(match.tour, pid)
+            player = wanted.get((key, stamp))
+            if player is None:
+                continue
+            details = player.setdefault("form_details", {})
+            if stamp in details:
+                details[stamp] = {}
+                continue
+            entry = {"opponent": opponent, "tournament": match.tournament}
+            own = match.stats.get(f"p{side}_sets_won")
+            other = match.stats.get(f"p{3-side}_sets_won")
+            if (own in (0, 1, 2, 3) and other in (0, 1, 2, 3) and own != other
+                    and max(own, other) == (3 if match.best_of == 5 else 2)
+                    and (own > other) == (pid == match.winner_id)):
+                entry["score"] = f"{int(own)} : {int(other)}"
+            details[stamp] = entry
+
+
 def build_serving_artifact(
     model,
     history: Iterable[MatchRecord],
@@ -459,6 +492,7 @@ def build_serving_artifact(
             if row.get("left") in allowed_state_keys and row.get("right") in allowed_state_keys
         ],
     }
+    _attach_form_details(feature_state["players"], replay, cutoff)
 
     # Explicit source-watermark: match the existing FeatureBuilder.replay
     # eligibility, not provider status spelling or artifact creation time.

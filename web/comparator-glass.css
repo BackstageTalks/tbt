@@ -1,6 +1,6 @@
 .comparator-shell,.comparator-analytics {font-variant-numeric:tabular-nums;color:#ecfff2;font-family:inherit}
 .comparator-shell .comparator-form,.comparator-analytics.comparator-result,.comparator-analytics :is(.comparator-prob-grid article,.comparator-form-card,.comparator-market-card,.comparator-match-facts>div,.comparator-evidence-time) {
- background:linear-gradient(125deg,#173d31f5,#0a241ced);border:1px solid #72bc904a;border-radius:14px;color:#e9f9ed}
+ background:linear-gradient(125deg,#173d3199,#0a241c70);border:1px solid #72bc904a;border-radius:14px;color:#e9f9ed}
 .comparator-shell .comparator-form {display:grid;align-items:start;gap:.75rem;padding:1rem}
 .comparator-shell :is(select,input) {width:100%;min-height:42px;background:#102d23;color:#effff1;border:1px solid #72bc9077}
 .comparator-shell .comparator-player-field {position:relative;min-width:0}
@@ -17,6 +17,78 @@
 .compare-skeleton {height:6rem;background:linear-gradient(100deg,#103125,#294e3e,#103125);background-size:200% 100%;animation:compare-load 1.4s ease infinite}
 @keyframes compare-load {to{background-position:-200% 0}}
 @media(prefers-reduced-motion:reduce){.compare-skeleton{animation:none}}
-@media(min-width:901px){.comparator-shell .comparator-form {grid-template-columns:1fr 1fr 1fr 1.5fr 1.5fr auto;align-items:start}
-.comparator-shell :is(.comparator-context,.comparator-player-grid){display:contents}.comparator-shell .comparator-actions{align-self:center}.comparator-inline-message{grid-column:1/-1}}
-@media(max-width:900px){.comparator-shell :is(.comparator-form,.comparator-context,.comparator-player-grid){display:grid;grid-template-columns:minmax(0,1fr);gap:.6rem}}
+@media(min-width:1051px){.comparator-shell .comparator-form {grid-template-columns:minmax(70px,.75fr) minmax(135px,1.45fr) minmax(104px,1fr) minmax(84px,.9fr) repeat(2,minmax(115px,1.55fr)) auto;align-items:start}
+.comparator-shell :is(.comparator-context,.comparator-player-grid){display:contents}.comparator-shell .comparator-actions{align-self:start;margin:19px 0 0}.comparator-inline-message{grid-column:1/-1}}
+@media(max-width:1050px){.comparator-shell :is(.comparator-form,.comparator-context,.comparator-player-grid){display:grid;grid-template-columns:minmax(0,1fr);gap:.6rem}}
+
+/* Match comparator — keep the page backdrop visible through each section. */
+
+.comparator-result.comparator-analytics{--edge:rgba(132,234,188,.2);--mint:#57e7ae;background:linear-gradient(125deg,rgba(25,81,62,.48),rgba(4,34,28,.33));border:1px solid var(--edge);border-radius:18px;color:#edfff6}
+.cmp-heading,.cmp-duel,.cmp-direction{display:flex;align-items:center;justify-content:space-between}
+.cmp-heading{padding:17px 24px 6px;gap:10px;flex-wrap:wrap;color:#b7d5ca;font-size:13px}
+.cmp-heading details[open]{width:100%;line-height:1.85}
+.cmp-heading summary{cursor:pointer;color:var(--mint);padding:5px 0}
+.cmp-heading details b{display:block}
+.cmp-duel{align-items:stretch;padding:12px 24px 22px;gap:14px}
+.cmp-duel article{min-width:0;flex:1}
+.cmp-duel article:last-child{text-align:right}
+.cmp-duel h3{font-size:clamp(16px,2vw,24px);margin:0;line-height:1.3;overflow-wrap:anywhere}
+.cmp-duel small{font-size:13px;color:#accabe;font-weight:500}
+.cmp-duel strong{display:block;font-size:clamp(31px,5vw,56px);line-height:1.3;font-weight:750;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.cmp-duel .ahead strong{color:var(--mint)}
+.cmp-duel span{font-size:13px;color:#bcd6cd}
+.cmp-duel b{color:#effff8}
+.comparator-analytics .comparator-prob-meter{margin:0 24px;border-radius:10px;background:rgba(196,232,218,.42);height:6px}
+.comparator-analytics .comparator-match-facts{grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));margin:0 0 16px}
+.comparator-match-facts meter{display:block;width:100%;accent-color:var(--mint)}
+.comparator-match-facts small{color:#bfdcd0;font-weight:400}
+.comparator-analytics :is(.comparator-form-card,.comparator-trend,.comparator-surface-form,.comparator-insight-card,.comparator-market-card,.comparator-match-facts>div){background:rgba(4,33,26,.29);border-color:var(--edge);border-radius:13px}
+.comparator-analytics .comparator-form-card{padding:18px}
+.comparator-analytics .comparator-form-card h5{font-size:16px;margin:0 0 14px}
+.comparator-analytics .comparator-form-numbers{display:flex;justify-content:space-between;font-size:13px}
+.comparator-form-numbers span:last-child{text-align:right}
+.comparator-analytics .comparator-form-numbers b{font-size:16px}
+.cmp-direction{color:#afccbf;font-size:12px;gap:7px;margin-top:17px}
+.cmp-direction i{flex:1;height:1px;background:var(--edge)}
+.cmp-direction b,.comparator-analytics .comparator-trend-head strong{color:var(--mint)}
+.comparator-analytics .comparator-form-tape{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:5px;margin:7px 0 12px}
+.comparator-analytics .comparator-form-chip{width:100%;height:36px;padding:0;font:700 13px/1 system-ui;cursor:pointer;border-radius:7px}
+.comparator-form-chip:last-child{box-shadow:0 0 0 1px var(--mint)}
+.comparator-form-chip:is(:focus-visible,:hover,[aria-expanded=true]){outline:2px solid white;outline-offset:1px}
+.cmp-detail:not([hidden]){display:block;font-size:13px;color:#dcfff2;padding:0 0 10px;overflow-wrap:anywhere}
+.comparator-analytics .comparator-trend-line{stroke:var(--mint)}
+.comparator-analytics .comparator-trend-end{fill:var(--mint);stroke:#195e4d}
+.comparator-analytics .comparator-surface-form .comparator-win-meter>span{background:#83ddba}
+.comparator-analytics .comparator-trend-axis,.comparator-analytics .comparator-trend>small{font-size:11px;color:#b0cdc2}
+@media(max-width:1050px){
+ .comparator-shell .comparator-context{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .comparator-shell .comparator-context label:last-child{grid-column:auto}
+ .cmp-heading{padding:10px 13px 4px;font-size:12px}
+ .cmp-duel{padding:10px 13px 14px;gap:8px}
+ .cmp-duel small{display:block;margin-top:3px;font-size:12px}
+ .cmp-duel span{font-size:12px}
+ .comparator-analytics .comparator-prob-meter{margin:0 13px}
+ .comparator-analytics .comparator-form-card{padding:12px}
+ .comparator-analytics .comparator-form-tape{gap:3px}
+ .comparator-analytics .comparator-form-chip{height:32px;font-size:12px}
+}
+
+.comparator-shell .comparator-actions .btn-primary{background:linear-gradient(110deg,#55ebb0,#24cf8b);color:#06261c;border:0;min-height:42px;font-weight:750}
+.comparator-shell .comparator-actions .btn-primary:hover{filter:brightness(1.06)}
+.comparator-shell .comparator-context label{min-width:0}
+.comparator-shell .comparator-context select{padding-inline:8px}
+.comparator-shell .comparator-player-confirmed{font-size:12px}
+@media(max-width:1050px){
+ .comparator-shell .comparator-player-grid{margin-top:3px;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .comparator-shell .comparator-player-grid input{padding-inline:8px}
+ .comparator-shell .comparator-actions{margin-top:4px}
+ .comparator-shell .comparator-actions .btn{width:100%}
+}
+@media(max-width:360px){.comparator-shell .comparator-player-grid{grid-template-columns:1fr}}
+.comparator-analytics .comparator-match-facts meter{height:9px;appearance:none;background:rgba(180,242,212,.15);border-radius:8px;border:none;margin:5px 0}
+.comparator-match-facts meter::-webkit-meter-bar{background:none;border:0}
+.comparator-match-facts meter::-webkit-meter-optimum-value{background:var(--mint);border-radius:8px}
+.comparator-match-facts meter::-moz-meter-bar{background:var(--mint)}
+@media(min-width:375px) and (max-width:650px){
+ .comparator-analytics .comparator-match-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
