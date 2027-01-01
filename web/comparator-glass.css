@@ -92,3 +92,17 @@
 @media(min-width:375px) and (max-width:650px){
  .comparator-analytics .comparator-match-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+/* Let the shared tennis artwork show through the route, including between cards. */
+body#blinqPremium #routePanel:has(> .comparator-shell){
+ background:transparent!important;border:0;box-shadow:none;padding:0;backdrop-filter:none
+}
+.comparator-shell .comparator-form,.comparator-shell .comparator-result.comparator-analytics{
+ background:rgba(1,22,16,.51);border:1px solid rgba(116,210,169,.32);border-radius:12px
+}
+.comparator-shell .comparator-analytics :is(.comparator-form-card,.comparator-trend,.comparator-surface-form,.comparator-insight-card,.comparator-market-card,.comparator-match-facts>div,.comparator-stats){
+ background:rgba(1,20,15,.19);border-color:rgba(120,220,174,.25);border-radius:10px
+}
+.comparator-shell .comparator-analytics :is(.comparator-trend,.comparator-surface-form){
+ background:transparent;border:0;border-top:1px solid var(--edge);border-radius:0;padding-inline:0
+}
