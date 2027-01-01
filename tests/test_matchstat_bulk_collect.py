@@ -313,6 +313,50 @@ def test_season_pinned_once_across_midnight():
     assert wf.count('year="$season"') == 2
 
 
+def _season_inputs(tmp_path):
+    import json
+    raw, out = tmp_path / "pool", tmp_path / "out"
+    raw.mkdir(); out.mkdir()
+    (raw / "draws-wta-1-2026.json").write_text(json.dumps({"singles": [
+        {"player1": {"id": 11, "name": "Anna Gap"}, "player2": {"id": 22, "name": "Cleo Full"}}]}))
+    past = {"data": [{"player1": {"id": 11}, "player2": {"id": 22},
+                      "stats": {"player1": {"aces": 1}, "player2": {"aces": 0}}}]}
+    return raw, out, _hist(tmp_path), past
+
+
+def test_calls_left_by_the_current_season_go_to_the_previous_one(tmp_path):
+    raw, out, hist, past = _season_inputs(tmp_path)
+    state = {}
+    c = m.Client("k", 10, 1, http=H([R(200, past), R(200, past)]), sleep=lambda s: None)
+    rep = m.run_seasons(c, state, out, 2027, raw, hist, hist, "2027-01-01")
+    assert rep["requests"] == 2 and rep["players"] == 2 and rep["matches_with_stats"] == 2
+    assert {y: v["requests"] for y, v in rep["seasons"].items()} == {"2027": 1, "2026": 1}
+    assert {f.name for f in out.iterdir()} == {"past-wta-11-2027.json", "past-wta-11-2026.json"}
+    assert state["players"] == {"wta:11:2027": "2027-01-01", "wta:11:2026": "2027-01-01"}
+    # The running season is asked again after two weeks, the finished one is not.
+    c = m.Client("k", 10, 1, http=H([R(200, past)]), sleep=lambda s: None)
+    rep = m.run_seasons(c, state, out, 2027, raw, hist, hist, "2027-02-01")
+    assert {y: v["requests"] for y, v in rep["seasons"].items()} == {"2027": 1, "2026": 0}
+
+
+def test_previous_season_gets_nothing_without_calls_or_history(tmp_path):
+    raw, out, hist, past = _season_inputs(tmp_path)
+    c = m.Client("k", 10, 1, http=H([R(429, {})]), sleep=lambda s: None)
+    rep = m.run_seasons(c, {}, out, 2027, raw, hist, hist, "2027-01-01")
+    assert rep["stop_reason"] == "http_429" and list(rep["seasons"]) == ["2027"] and c.attempts == 1
+    c = m.Client("k", 10, 1, http=H([R(200, past)]), sleep=lambda s: None)
+    rep = m.run_seasons(c, {}, out, 2027, raw, hist, None, "2027-01-01")
+    assert list(rep["seasons"]) == ["2027"] and rep["requests"] == 1
+
+
+def test_season_queues_share_the_cap_of_each_key(tmp_path):
+    raw, out, hist, past = _season_inputs(tmp_path)
+    c = m.KeyPool([("A", m.Client("k", 1, 0, http=H([R(200, past)]), sleep=lambda s: None))])
+    rep = m.run_seasons(c, {}, out, 2027, raw, hist, hist, "2027-01-01")
+    assert rep["requests"] == 1 and rep["stop_reason"] == "all_keys_stopped"
+    assert rep["seasons"]["2026"]["players"] == 0 and not (out / "past-wta-11-2026.json").exists()
+
+
 def test_unknown_key_prevents_false_zero_total():
     from unittest.mock import Mock
     import pytest
