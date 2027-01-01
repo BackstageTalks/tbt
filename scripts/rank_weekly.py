@@ -144,6 +144,7 @@ def collect(state, client, today, weeks):
         try:
             found = read_list(client, tour, day)
         except Stop as exc:
+            if str(exc)=="target_skipped":continue
             report["stop_reason"] = str(exc)
             break
         except ValueError as exc:
@@ -182,7 +183,10 @@ def main():
         raise SystemExit("weeks must be 1..200 and max-requests 1..50")
     today = datetime.now(timezone.utc).date()
     client = build_pool(accounts(os.environ), args.max_requests, 0)
-    report = collect(State("rank-weekly"), client, today, args.weeks)
+    try:
+        report = collect(State("rank-weekly"), client, today, args.weeks)
+    finally:
+        client.close()
     report["requests"] = client.attempts
     print(json.dumps(report, sort_keys=True, indent=1))
     stale = [tour for tour, day in report["newest"].items()

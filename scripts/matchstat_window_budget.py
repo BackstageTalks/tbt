@@ -1,9 +1,5 @@
-"""Optional fail-closed private Matchstat quota ledger; no provider transport.
-
-All Matchstat callers share one CAS file per *verified distinct* subscription
-binding. A reservation is spent before transport and remains pending on any
-uncertain result. Never seed or repair this proof from a paid request.
-"""
+"""Optional durable per-subscription run grant. Unfinished grants stay spent."""
+import blinq_quota as quota
 import hashlib
 import time
 import uuid
@@ -52,6 +48,10 @@ class WindowBudget:
         self.alias, self.key_digest = alias, hashlib.sha256(key.strip().encode()).hexdigest()
         self.factory, self.clock, self.nonce = state, clock, nonce
         self.pending = None
+        self.local = None
+        self.limit = quota.CAP
+        self.keep = 0
+        self.used = 0
 
     def _open(self):
         try:
@@ -69,27 +69,26 @@ class WindowBudget:
                 and len(d["entitlement_ref"]) <= 200
                 and d.get("daily_limit") == 50 and type(d["daily_limit"]) is int,
                 "quota_bootstrap_proof_missing")
-        require("pending" in d and d["pending"] is None, "quota_uncertain_pending")
         now = int(self.clock())
-        observed = number(d.get("observed_at"), 10**10)
-        require(now - 2*DAY < observed <= now, "quota_observation_stale")
-        daily_reset = number(d.get("daily_reset"), 10**10)
-        month_reset = number(d.get("monthly_reset"), 10**10)
-        month_limit = number(d.get("monthly_limit"), 10**9)
-        require(month_limit > 0 and now < month_reset <= now + 32*DAY, "quota_monthly_reverify")
-        number(d.get("monthly_remaining"), month_limit)
-        number(d.get("daily_remaining"), 50)
-        require(now - DAY < daily_reset <= now + DAY + TOLERANCE, "quota_daily_reverify")
-        if now >= daily_reset:
-            # Previously verified fixed daily reset, at most one elapsed window.
-            # The next response must independently agree; no second attempt if it does not.
-            d["daily_reset"] += DAY
-            d["daily_remaining"] = 50
+        require(number(d["observed_at"], 10**10) <= now, "quota_clock")
+        daily = number(d["daily_reset"],10**10)
+        month = number(d["monthly_reset"],10**10)
+        number(d["daily_remaining"],quota.CAP)
+        number(d["monthly_remaining"],number(d["monthly_limit"],10**9))
+        # Migrate legacy pending debits without ever refunding an unknown attempt.
+        if d.get("pending") is not None:
+            d["daily_remaining"] = 0
+        if daily <= now:
+            d.update(daily_remaining=quota.CAP,daily_reset=now+DAY,verify_daily=True)
+        if month <= now:
+            d.update(monthly_remaining=d["monthly_limit"],monthly_reset=now+32*DAY,verify_month=True)
         return s
 
     def available(self):
-        d = self._open().data
-        return min(d["daily_remaining"], d["monthly_remaining"])
+        d = self.local if self.local is not None else self._open().data
+        if self.local is not None and self.clock() >= min(d["daily_reset"],d["monthly_reset"]):
+            return 0
+        return min(d["daily_remaining"],d["monthly_remaining"],self.limit-self.used+self.keep)
 
     def _save(self, s):
         try:
@@ -100,46 +99,55 @@ class WindowBudget:
             raise Hold("quota_cas_unavailable") from None
 
     def __call__(self):
-        # Called by the existing GuardedRapidApiHttp immediately before transport.
-        require(self.pending is None, "quota_uncertain_pending")
-        s = self._open()
-        d = s.data
-        require(min(d["daily_remaining"], d["monthly_remaining"]) > 0, "quota_clean_exhausted")
-        d["daily_remaining"] -= 1
-        d["monthly_remaining"] -= 1
-        pending = str(self.nonce())
-        d["pending"] = pending
-        self._save(s)
-        self.pending = pending
+        require(self.pending is None, "quota_unconfirmed")
+        if self.local is None:
+            s = self._open()
+            d = s.data
+            grant = min(self.limit, min(d["daily_remaining"],d["monthly_remaining"])-self.keep)
+            require(grant > 0, "quota_clean_exhausted")
+            local = dict(d)
+            self.grant_id = str(self.nonce())
+            d.update(grant_id=self.grant_id,pending=None,
+                     daily_remaining=d["daily_remaining"]-grant,
+                     monthly_remaining=d["monthly_remaining"]-grant)
+            self._save(s)
+            self.local = local
+            self.limit = grant
+        require(self.available()>self.keep, "quota_clean_exhausted")
+        self.used += 1
+        self.local["daily_remaining"] -= 1
+        self.local["monthly_remaining"] -= 1
+        self.pending = self.grant_id
 
-    def confirm(self, response):
-        # Auth/quota failures, malformed responses, unknown transport and missing
-        # receipts leave the durable attempt pending. Never automatically refund.
-        require(self.pending is not None, "quota_receipt_without_reservation")
-        require(200 <= response.status_code < 300, "quota_http_failure")
+    def confirm(self,response):
+        require(self.pending is not None,"quota_receipt_without_reservation")
+        now = int(self.clock())
+        d = self.local
+        h = response.headers
         try:
-            s = self.factory("matchstat-tennis-quota-" + self.alias)
-        except (StateError, ValueError, KeyError, OSError):
-            raise Hold("quota_private_state_unavailable") from None
-        d = s.data
-        require(d.get("pending") == self.pending and d.get("key_sha256") == self.key_digest,
-                "quota_pending_drift")
-        h, now = response.headers, int(self.clock())
-        require(header(h, "x-ratelimit-requests-limit", 50) == 50
-                and header(h, "x-ratelimit-requests-remaining", 50) == d["daily_remaining"]
-                and abs(now + header(h, "x-ratelimit-requests-reset", DAY + TOLERANCE)
-                        - d["daily_reset"]) <= TOLERANCE
-                and now < d["daily_reset"],
+            proof = quota.window(h,now)
+        except ValueError:
+            raise Hold("quota_daily_receipt_drift") from None
+        require(now < d["daily_reset"] and (d.get("verify_daily") or
+                (proof["left"] == d["daily_remaining"] and abs(proof["reset"]-d["daily_reset"])<=TOLERANCE)),
                 "quota_daily_receipt_drift")
-        require(monthly(h, "limit", 10**9) == d["monthly_limit"]
-                and monthly(h, "remaining", d["monthly_limit"]) == d["monthly_remaining"]
-                and abs(now + monthly(h, "reset", 32*DAY) - d["monthly_reset"]) <= TOLERANCE
-                and now < d["monthly_reset"], "quota_monthly_receipt_drift")
-        d["pending"] = None
-        d["observed_at"] = now
-        self._save(s)
-        self.pending = None
+        left = monthly(h,"remaining",d["monthly_limit"])
+        seconds = monthly(h,"reset",32*DAY)
+        require(monthly(h,"limit",10**9)==d["monthly_limit"] and left<d["monthly_limit"]
+                and seconds>0 and now<d["monthly_reset"] and (d.get("verify_month") or
+                (left==d["monthly_remaining"] and abs(now+seconds-d["monthly_reset"])<=TOLERANCE)),
+                "quota_monthly_receipt_drift")
+        d.update(daily_reset=proof["reset"],daily_remaining=proof["left"],monthly_reset=now+seconds,
+                 monthly_remaining=left,observed_at=now,verify_daily=False,verify_month=False)
+        self.pending=None
 
     def close(self):
-        # Intentionally do not release an unresolved reservation.
-        pass
+        if self.local is None:
+            return
+        s=self.factory("matchstat-tennis-quota-"+self.alias)
+        require(s.data.get("grant_id")==self.grant_id,"quota_grant_drift")
+        if self.pending is not None:
+            self.local["daily_remaining"]=0
+        s.data.update(self.local,grant_id=self.grant_id,pending=None)
+        self._save(s)
+        self.local=None

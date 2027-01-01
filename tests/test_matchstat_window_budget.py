@@ -73,15 +73,15 @@ def test_one_shared_quota_across_independent_jobs():
     ranking = budget(store)
     assert ranking.available() == 2
     ranking()
-    assert store.value["daily_remaining"] == 1
-    assert store.value["pending"] is not None
-    with unittest.TestCase().assertRaisesRegex(Hold, "quota_uncertain_pending"):
-        budget(store).available()  # another runner may not use pending
+    assert store.value["daily_remaining"] == 0
+    assert budget(store).available()==0
     ranking.confirm(Response())
+    ranking.close()
     detail = budget(store)
     assert detail.available() == 1
     detail()
     detail.confirm(Response(left=0, monthly_left=1))
+    detail.close()
     assert budget(store).available() == 0
     with unittest.TestCase().assertRaisesRegex(Hold, "quota_clean_exhausted"):
         budget(store)()
@@ -107,21 +107,40 @@ def test_cas_conflict_and_receipt_uncertainty_hold():
     b()
     with unittest.TestCase().assertRaisesRegex(Hold, "quota_daily_receipt_drift"):
         b.confirm(Response(left=2))
-    assert store.value["pending"] is not None
-    assert store.value["daily_remaining"] == 1
-    with unittest.TestCase().assertRaisesRegex(Hold, "quota_uncertain_pending"):
-        budget(store).available()
+    b.close()
+    assert budget(store).available()==0
+    assert budget(store,now=NOW+86400).available()==50
 
 
-def test_reset_is_bounded_and_monthly_expiry_requires_proof():
-    store = Store({**seed(), "daily_remaining": 0, "monthly_remaining": 100})
-    b = budget(store, now=NOW+101)
-    assert b.available() == 50
+def test_new_month_without_manual_refresh():
+    store=Store(seed())
+    b=budget(store,now=NOW+40*86400)
+    assert b.available()==50
     b()
-    assert store.value["daily_remaining"] == 49
-    assert store.value["daily_reset"] == NOW+86500
-    with unittest.TestCase().assertRaisesRegex(Hold, "quota_monthly_reverify"):
-        budget(Store(seed()), now=NOW+10000).available()
+    b.confirm(Response(left=49,monthly_left=999))
+    b.close()
+    assert store.value["daily_remaining"]==49
+    assert store.value["monthly_remaining"]==999
+
+
+def test_timeout_today_works_tomorrow():
+    store=Store(seed())
+    b=budget(store)
+    b()
+    b.close()
+    assert budget(store).available()==0
+    assert budget(store,now=NOW+86400).available()==50
+
+
+def test_two_writes_per_key_per_batch():
+    store=Store(seed())
+    b=budget(store)
+    b()
+    b.confirm(Response())
+    b()
+    b.confirm(Response(left=0,monthly_left=1))
+    b.close()
+    assert store.sha==3
 
 
 def test_monthly_conflicting_header_leaves_debit_pending():
@@ -132,7 +151,8 @@ def test_monthly_conflicting_header_leaves_debit_pending():
     r.headers["x-ratelimit-rapid-free-plans-hard-limit-remaining"] = "9"
     with unittest.TestCase().assertRaisesRegex(Hold, "quota_monthly_header_missing_or_conflict"):
         b.confirm(r)
-    assert store.value["pending"] is not None
+    b.close()
+    assert budget(store).available()==0
 
 
 def test_strict_pool_does_not_repeat_failed_request_but_rotates_clean_cap():
@@ -154,6 +174,8 @@ def test_strict_pool_does_not_repeat_failed_request_but_rotates_clean_cap():
         with unittest.TestCase().assertRaises(Stop):
             p.get("x", "/synthetic")
         assert a.calls == 1 and b.calls == 0
+        with unittest.TestCase().assertRaises(Stop):p.get("x","/synthetic")
+        assert p.get("x","/other")=="next"
     a, b = Fake("run_cap_reached"), Fake(None)
     assert KeyPool([("a", a), ("b", b)], strict=True).get("x", "/x") == "next"
 
@@ -176,7 +198,8 @@ def test_strict_client_attempts_once_and_pending_on_auth_failure():
     c = Client("synthetic-key", 50, 0, http=h, sleep=lambda _: None, window_budget=b)
     with unittest.TestCase().assertRaisesRegex(Stop, "http_403"):
         c.get("past-matches", "/synthetic")
-    assert h.calls == 1 and store.value["pending"] is not None
+    b.close()
+    assert h.calls==1 and budget(store).available()==0
 
 
 def test_missing_proof_blocks_client_before_any_transport():

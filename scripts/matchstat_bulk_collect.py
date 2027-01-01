@@ -77,6 +77,8 @@ class Client:
             raise Stop("credentials_missing")
         self.max, self.keep = max_requests, keep
         self.window_budget = window_budget
+        if window_budget is not None:
+            window_budget.limit, window_budget.keep = max_requests, keep
         if http is None:
             try:
                 # Shared atomic reservation + mandatory provider header live in the adapter.
@@ -162,12 +164,16 @@ class KeyPool:
 
     def __init__(self, clients, strict=False):
         self.strict = strict
+        self.failed_targets = set()
         self.clients = list(clients)   # [(label, Client)]
         if not self.clients:
             raise Stop("credentials_missing")
         self.index, self.stops = 0, {}
 
     def get(self, kind, path, params=None):
+        target = (kind,path,json.dumps(params,sort_keys=True)) if self.strict else None
+        if target in self.failed_targets:
+            raise Stop("target_skipped")
         while self.index < len(self.clients):
             label, client = self.clients[self.index]
             try:
@@ -175,9 +181,18 @@ class KeyPool:
             except Stop as exc:
                 self.stops[label] = str(exc)
                 if self.strict and str(exc) not in ("run_cap_reached", "provider_remaining_reached"):
-                    raise  # no same-request fallback after failure or uncertainty
+                    self.index += 1
+                    self.failed_targets.add(target)
+                    if self.index < len(self.clients):
+                        raise Stop("target_skipped") from None
+                    raise
                 self.index += 1
         raise Stop("all_keys_stopped")
+
+    def close(self):
+        if self.strict:
+            for _,client in self.clients:
+                client.window_budget.close()
 
     @property
     def attempts(self):
@@ -309,9 +324,15 @@ def run_year(client, state, out_dir, year, tours, today):
             if key in cal and cal[key].get("fetched") == today:
                 continue
             items, page = [], 1
+            interrupted = False
             while True:
-                payload = client.get("calendar", f"/{tour}/tournament/calendar/{year}",
+                try:
+                    payload = client.get("calendar", f"/{tour}/tournament/calendar/{year}",
                                      {"pageSize": 500, "pageNo": page})
+                except Stop as exc:
+                    if str(exc)!="target_skipped":raise
+                    interrupted=True
+                    break
                 if payload is None:
                     report["empty_responses"] += 1
                     break
@@ -322,6 +343,7 @@ def run_year(client, state, out_dir, year, tours, today):
                 if not batch or not has_next(payload) or page >= 5:
                     break
                 page += 1
+            if interrupted:continue
             cal[key] = {"fetched": today, "editions": items}
         queue = []
         for tour in tours:
@@ -333,8 +355,12 @@ def run_year(client, state, out_dir, year, tours, today):
                     queue.append((item["date"], tour, item["id"], ident))
         queue.sort(reverse=True)
         for _, tour, eid, ident in queue:
-            payload = client.get("draws", f"/tournament/{tour}/{eid}/{year}/draws",
+            try:
+                payload = client.get("draws", f"/tournament/{tour}/{eid}/{year}/draws",
                                  {"includeAll": "true"})
+            except Stop as exc:
+                if str(exc)=="target_skipped":continue
+                raise
             if payload is None:
                 report["empty_responses"] += 1
                 seen[ident] = {"status": "empty", "at": today}
@@ -475,7 +501,11 @@ def run_players(client, state, out_dir, year, raw_dir, history_path, today):
     try:
         for _, _, pid, tour in ranked:
             params = dict(PAST_PARAMS, filter=f"GameYear:{year};PlayerGroup:singles")
-            payload = client.get("past-matches", f"/{tour}/player/past-matches/{pid}", params)
+            try:
+                payload = client.get("past-matches", f"/{tour}/player/past-matches/{pid}", params)
+            except Stop as exc:
+                if str(exc)=="target_skipped":continue
+                raise
             if payload is None:     # no capture: never final, asked again after two weeks
                 unanswered[f"{tour}:{pid}:{year}"] = today
                 continue
@@ -554,28 +584,32 @@ def main():
         client = build_pool(found, a.max_requests, a.keep)
     except Stop as exc:
         raise SystemExit(f"BLOCKED: {exc}") from None
-    if a.probe_path:
-        try:
-            report = probe(client, a.probe_path, a.year, a.match_key, a.out_dir)
-        except Stop as exc:
-            raise SystemExit(f"BLOCKED: {exc}") from None
+    try:
+        if a.probe_path:
+            try:
+                report = probe(client, a.probe_path, a.year, a.match_key, a.out_dir)
+            except Stop as exc:
+                raise SystemExit(f"BLOCKED: {exc}") from None
+            a.report.write_text(json.dumps(report, indent=1, sort_keys=True), encoding="utf-8")
+            print(json.dumps({k: v for k, v in report.items() if k != "shape"}, sort_keys=True))
+            return
+        if a.strategy == "players":
+            if not (a.raw_dir and a.history and a.history.exists()):
+                raise SystemExit("BLOCKED: players strategy needs --raw-dir and --history")
+            if a.previous_history and not a.previous_history.exists():
+                raise SystemExit("BLOCKED: previous season history is missing")
+            report = run_seasons(client, state, a.out_dir, a.year, a.raw_dir, a.history,
+                                 a.previous_history, dt.date.today().isoformat())
+        else:
+            report = run(client, state, a.out_dir, a.year, tours, dt.date.today().isoformat(), a.fallback_years)
+        report["keys"] = client.key_report()
+        a.state.write_text(json.dumps(state, sort_keys=True), encoding="utf-8")
         a.report.write_text(json.dumps(report, indent=1, sort_keys=True), encoding="utf-8")
-        print(json.dumps({k: v for k, v in report.items() if k != "shape"}, sort_keys=True))
-        return
-    if a.strategy == "players":
-        if not (a.raw_dir and a.history and a.history.exists()):
-            raise SystemExit("BLOCKED: players strategy needs --raw-dir and --history")
-        if a.previous_history and not a.previous_history.exists():
-            raise SystemExit("BLOCKED: previous season history is missing")
-        report = run_seasons(client, state, a.out_dir, a.year, a.raw_dir, a.history,
-                             a.previous_history, dt.date.today().isoformat())
-    else:
-        report = run(client, state, a.out_dir, a.year, tours, dt.date.today().isoformat(), a.fallback_years)
-    report["keys"] = client.key_report()
-    a.state.write_text(json.dumps(state, sort_keys=True), encoding="utf-8")
-    a.report.write_text(json.dumps(report, indent=1, sort_keys=True), encoding="utf-8")
-    print(json.dumps({k: v for k, v in report.items() if k != "shapes"}, sort_keys=True))
+        print(json.dumps({k: v for k, v in report.items() if k != "shapes"}, sort_keys=True))
 
+
+    finally:
+        client.close()
 
 if __name__ == "__main__":
     main()

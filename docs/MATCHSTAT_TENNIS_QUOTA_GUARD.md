@@ -42,16 +42,4 @@ Required schema fields (types; not actual credentials):
 * monthly_limit, monthly_remaining: observed Free-plan values; monthly_reset:
   exact observed UTC epoch seconds. pending: null only when no unknown attempt.
 
-A unique attempt marker is written with both counters decremented before
-transport, CAS followed by exact readback. Another job or crash cannot reuse the
-reservation. Only exact successful response headers confirm it. Missing,
-malformed or drifting headers, ambiguous transport, auth/429/5xx fail closed:
-no retry, no refund, no fallback to another key. Only clean pre-call exhaustion
-advances to the next approved account. Both monthly header spellings documented
-or seen in practice are checked for agreement when both exist. One prior
-verified daily window may advance at its recorded reset; missed/stale windows,
-monthly rollover or pending require renewed private proof. This intentionally
-does not invent day/month allowance from calendar dates.
-
-Full suite and provider/header proof must be reviewed before activation;
-no real requests, ledger setup, DB writes or live changes are part of the PR.
+The first request on each key reserves the entire bounded run grant with CAS and readback. A crash leaves that grant spent. At close a second CAS reconciles the actual counters. An unknown attempt remains charged and disables that key through reset. Failed targets are skipped for the rest of the run. The next distinct target can use another account. The first request after a reset verifies the new window from response headers, including both monthly header spellings. No automatic credential or entitlement changes.
