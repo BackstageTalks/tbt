@@ -57,6 +57,12 @@ def source_context(row, *, listing=True):
         return None
     side = ids.index(w)
     names = tuple(common.name_norm(common.obj(row.get(SIDES[i])).get("name")) for i in (side,1-side))
+    if any("name" in common.obj(row.get(SIDES[i])) and not names[j] for j,i in enumerate((side,1-side))):
+        return None
+    for label,i in (("winner",side),("loser",1-side)):
+        duplicate=common.obj(row.get(label))
+        if duplicate.get("id") is not None and duplicate["id"]!=ids[i]:
+            return None
     if (o.get("winner_side") != SIDES[side] or not isinstance(o.get("score_winner"),str)
             or o.get("score_winner") != row.get("score_winner")
             or o.get("score_player1") != row.get("score_player1")
@@ -72,7 +78,7 @@ def source_context(row, *, listing=True):
     # Player-1 score must agree with winner orientation, not a display string.
     ordered = " ".join(f"{a}-{b}" if side==0 else f"{b}-{a}" for a,b in score)
     raw = re.sub(r"\(\d{1,2}\)", "", o["score_player1"] or "")
-    if raw != ordered or not all(names) or not all(common.obj(row.get(x)).get("id")==ids[i] for i,x in enumerate(SIDES)):
+    if raw != ordered or (listing and not all(names)) or not all(common.obj(row.get(x)).get("id")==ids[i] for i,x in enumerate(SIDES)):
         return None
     result = dict(id=native,tournament_id=row["tournament_id"],ids=ids,side=side,names=names,
                   score=score,best=best,round=common.ROUNDS.get(common.norm(row.get("round"))))
@@ -130,7 +136,7 @@ ALIASES=(("serve_points","service_points_played"),("first_serves_won","first_ser
 def raw_facts(payload, a):
     """Use only counts; validate alias equality, never provider percent strings."""
     d=source_context(payload, listing=False)
-    if d is None or any(d[k]!=a[k] for k in ("id","tournament_id","ids","side","names","round","score","best")):
+    if d is None or any(d[k]!=a[k] for k in ("id","tournament_id","ids","side","round","score","best")) or any(provided and provided!=expected for provided,expected in zip(d["names"],a["names"])):
         return None,"detail_identity_held"
     stats=common.obj(payload.get("stats"))
     if payload.get("success") is not True or payload.get("stats_available") is not True or stats.get("scope")!="individual":

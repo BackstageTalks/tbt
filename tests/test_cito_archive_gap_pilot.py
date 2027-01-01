@@ -22,6 +22,9 @@ def fixture():
     d=dict(row,success=True,match_id=row["id"],stats_available=True,stats=dict(scope="individual",
         player1=side(p1["id"],4,1,55,33,26,12,2,3),
         player2=side(p2["id"],0,2,56,35,22,10,3,7)))
+    # Actual detail top-level side objects are stats/ID only, not named player objects.
+    d["player1"]=dict(d["stats"]["player1"],id=p1["id"])
+    d["player2"]=dict(d["stats"]["player2"],id=p2["id"])
     c=dict(id="canon1",group="ATP",level="G",tour="atp",day=day,tournament="synthetic open",
            surface="hard",round="F",best=3,names=("first player","second player"),score=((6,3),(6,4)),
            side=1,prior={k:None for k in m.ALL_KEYS},gaps=len(m.ALL_KEYS)-2)
@@ -65,6 +68,9 @@ class TestCito(unittest.TestCase):
         d["match_id"]=row["id"]
         d["stats"]["player1"]["player_id"]="atp_22"
         self.assertEqual(m.compare(d,a,c),{"stats_side_id_held":1})
+    def test_optional_detail_name_disagrees(self):
+        c,row,d,p=fixture();a,_=m.find_list(p,c,[c]);d["player1"]["name"]="Unexpected Person"
+        self.assertEqual(m.compare(d,a,c),{"detail_identity_held":1})
     def test_units_and_count_conflicts(self):
         c,row,d,p=fixture()
         a,_=m.find_list(p,c,[c])
@@ -72,6 +78,7 @@ class TestCito(unittest.TestCase):
         self.assertEqual(m.compare(d,a,c),{"direct_or_derived_count_disagreement":1})
         del d["stats"]["player1"]["service_points_won"]
         d["stats"]["player1"]["first_serves_won"]=100
+        d["player1"]["first_serves_won"]=100
         self.assertEqual(m.compare(d,a,c),{"invalid_counts":1})
     def test_present_conflict_holds_all_nulls(self):
         c,row,d,p=fixture();a,_=m.find_list(p,c,[c])
