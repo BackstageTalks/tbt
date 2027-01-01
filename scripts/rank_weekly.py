@@ -13,7 +13,7 @@ import os
 import re
 
 import _bootstrap  # noqa: F401
-from matchstat_bulk_collect import Client, KeyPool, Stop, accounts, rows_of
+from matchstat_bulk_collect import Client, KeyPool, Stop, accounts, rows_of, build_pool
 from tennis_state import State, StateError
 
 # The last pinned list of each tour is read again once: it proves both sources agree.
@@ -144,6 +144,7 @@ def collect(state, client, today, weeks):
         try:
             found = read_list(client, tour, day)
         except Stop as exc:
+            if str(exc)=="target_skipped":continue
             report["stop_reason"] = str(exc)
             break
         except ValueError as exc:
@@ -181,8 +182,11 @@ def main():
     if not 1 <= args.weeks <= 200 or not 1 <= args.max_requests <= 50:
         raise SystemExit("weeks must be 1..200 and max-requests 1..50")
     today = datetime.now(timezone.utc).date()
-    client = KeyPool((label, Client(key, args.max_requests, 0)) for label, key in accounts(os.environ))
-    report = collect(State("rank-weekly"), client, today, args.weeks)
+    client = build_pool(accounts(os.environ), args.max_requests, 0)
+    try:
+        report = collect(State("rank-weekly"), client, today, args.weeks)
+    finally:
+        client.close()
     report["requests"] = client.attempts
     print(json.dumps(report, sort_keys=True, indent=1))
     stale = [tour for tour, day in report["newest"].items()
