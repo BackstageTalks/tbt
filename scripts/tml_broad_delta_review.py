@@ -286,7 +286,7 @@ def current_rows(history,receipt,expected_current_manifest_sha):
 def compare_review(observations,matches,links):
     # Existing #2827 uses these same guarded pure helpers rather than a writer.
     candidates, raw_counts=score_event_candidates(observations,matches,links)
-    counts=Counter(raw_counts)
+    counts=Counter({"pre_scope_"+k:v for k,v in raw_counts.items()})
     originals={(r["source_namespace"],tuple(r["source_native_event_key"])):r for r in observations}
     canonical={r["match_id"]:r for r in matches}
     if len(canonical)!=len(matches) or len(originals)!=len(observations):
@@ -326,6 +326,9 @@ def compare_review(observations,matches,links):
         counts["core_null_cells_review_only"]+=len(core)
         cohort["typed_null_cells_review_only"]+=len(add)
         cohort["core_null_cells_review_only"]+=len(core)
+        for field in sorted(core):
+            counts["core_null_field_"+field]+=1
+            cohort["core_null_field_"+field]+=1
         if add:
             private.append({"source_namespace":source["source_namespace"],
                 "source_native_event_key":source["source_native_event_key"],

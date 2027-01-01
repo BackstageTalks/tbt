@@ -94,12 +94,14 @@ def test_review_only_typed_core_candidates_and_tier_guard(monkeypatch):
        "_review_canonical_tier":"Challenger"}
     match={"source_namespace":s["source_namespace"],"source_native_event_key":s["source_native_event_key"],
            "candidate_canonical_match_id":"99","score_attested":True,"current_canonical_winner_id":"p1"}
-    monkeypatch.setattr(m,"score_event_candidates",lambda *a:([match],{}))
+    monkeypatch.setattr(m,"score_event_candidates",lambda *a:([match],{"current_null_core_cells_review_only":999}))
     monkeypatch.setattr(m,"source_statistics",lambda *a,**k:{"p1_aces":5,"p1_other":3})
     monkeypatch.setattr(m,"additions",lambda *a:({"p1_aces":5,"p1_other":3},set()))
     monkeypatch.setattr(m,"CORE",{"p1_aces"})
     private,counts,cohorts=m.compare_review([s],[c],{})
     assert counts["typed_null_cells_review_only"]==2 and counts["core_null_cells_review_only"]==1
+    assert counts["pre_scope_current_null_core_cells_review_only"]==999
+    assert counts["core_null_field_p1_aces"]==1 and "current_null_core_cells_review_only" not in counts
     r=private[0];assert r["provisional_core_null_field_names"]==["p1_aces"]
     assert r["write_authorized"] is r["import_ready"] is r["independent_event_id_attested"] is False
     assert "stats_json" not in r and "raw_columns" not in r
