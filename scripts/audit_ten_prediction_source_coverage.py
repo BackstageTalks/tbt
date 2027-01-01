@@ -20,6 +20,7 @@ import pyarrow.parquet as pq
 from cdb_coverage_inventory import (checked_snapshot, check_counts, column_valid, decode,
     dimensions, positive_provider_aliases, reason, register_identity, stat_valid)
 from tbt.match_format import exact_best_of_from_score_stats, provider_best_of_from_context
+from tbt.services.cdb_fill_fields import TOLERANCE
 
 YEARS = tuple(str(y) for y in range(2020, 2027))
 SERVING_SHA = "fa4f0d0758804b133b04b4c0a791b0b7a224a70970de838a2accbc35ccac7c5b"
@@ -39,7 +40,8 @@ SCORE = ("total_sets","total_games","deciding_set",*(f"{p}_{k}" for p in SIDES f
 META = ("surface","tournament","round_name","best_of","indoor","player1_rank","player2_rank")
 FIELDS = DIRECT + WEIGHTS + FALLBACK + ACE + DF + SCORE
 FAMILIES = ("direct_serve_return_both","serve_return_with_legacy_fallback_both",
-            "direct_positive_weighted_serve_return_both", "surface_known",
+            "direct_positive_weighted_serve_return_both", "direct_count_corroborated_serve_return_both",
+            "surface_known",
             "tournament_round_format_known","score_workload","score_full_flags",
             "raw_cdb_rank_both","ace_pair","df_pair","sets_games_score_format",
             "native_provider_event_pair")
@@ -94,6 +96,48 @@ def historical_evidence(row, champion):
     """Strictly valid observed values, no estimates or future inference."""
     stats=row["stats_json"] or {}
     invalid,uncertain,undefined=check_counts(stats)
+    # Legacy rates and weights can coexist without exact count pairs. Keep
+    # their internally consistent presence separate from count corroboration.
+    # A contradictory raw observation must not count as strict evidence.
+    count_pairs={}
+    for p in SIDES:
+        for kind in ("service","return"):
+            stem=f"{p}_{kind}_points"
+            rate=stem+"_won"; weight=stem+"_total"
+            n=stem+"_won_n"; d=stem+"_total_n"
+            w,t=stats.get(n),stats.get(d)
+            legacy=stats.get(weight); r=stats.get(rate)
+            denominator=t if t is not None else legacy
+            if (w is not None and not stat_valid(n,w)
+                    or t is not None and not stat_valid(d,t)):
+                uncertain.add(rate)
+            elif w is not None and denominator is not None:
+                if (not stat_valid(weight,denominator) or w>denominator
+                        or (denominator>0 and r is not None
+                            and (not stat_valid(rate,r)
+                                 or abs(r-w/denominator)>TOLERANCE+1e-12))):
+                    uncertain.add(rate)
+                elif denominator>0 and t is not None and rate not in uncertain:
+                    count_pairs[rate]=(w,t)
+    for p,q in (("p1","p2"),("p2","p1")):
+        a=f"{p}_service_points"; b=f"{q}_return_points"
+        ar,br=a+"_won",b+"_won"
+        x,y=stats.get(ar),stats.get(br)
+        ax=stats.get(a+"_total_n",stats.get(a+"_total"))
+        by=stats.get(b+"_total_n",stats.get(b+"_total"))
+        if ax is None:ax=stats.get(a+"_total")
+        if by is None:by=stats.get(b+"_total")
+        aw,bw=stats.get(a+"_won_n"),stats.get(b+"_won_n")
+        conflict=(stat_valid(ar,x) and stat_valid(br,y)
+                  and abs(x+y-1)>2*TOLERANCE+1e-12)
+        if ax is not None and by is not None:
+            if (not stat_valid(a+"_total",ax) or not stat_valid(b+"_total",by) or ax!=by):
+                conflict=True
+            elif (aw is not None and bw is not None and stat_valid(a+"_won_n",aw)
+                  and stat_valid(b+"_won_n",bw) and aw+bw!=ax):
+                conflict=True
+        if conflict:
+            uncertain.update((ar,br))
     def good(k):
         val=stats.get(k)
         if k in invalid or k in uncertain or k in undefined or not stat_valid(k,val):
@@ -122,13 +166,25 @@ def historical_evidence(row, champion):
         provider_best=provider_best_of_from_context(row["provider_context_json"] or {})
     except (ValueError,TypeError):
         best=provider_best=None
-    score_eligible=(observed("total_sets") and observed("total_games")
-                    and stats["total_sets"]>=2 and stats["total_games"]>=12
-                    and best in {3,5} and (provider_best not in {3,5} or provider_best==best))
+    winner_side=("p1" if row.get("winner_id")==row.get("player1_id") else
+                 "p2" if row.get("winner_id")==row.get("player2_id") else None)
+    loser_side="p2" if winner_side=="p1" else "p1"
+    raw_best=row.get("best_of")
+    if raw_best is not None and best in {3,5} and raw_best!=best:
+        meta["best_of"]="invalid"
+    score_eligible=(all(observed(k) for k in ("total_sets","total_games","p1_sets_won","p2_sets_won"))
+                    and best in {3,5} and winner_side is not None
+                    and best//2+1<=stats["total_sets"]<=best and stats["total_games"]>=12
+                    and stats[f"{winner_side}_sets_won"]==best//2+1
+                    and stats[f"{loser_side}_sets_won"]<best//2+1
+                    and stats["p1_sets_won"]+stats["p2_sets_won"]==stats["total_sets"]
+                    and (raw_best is None or (known("best_of") and raw_best==best))
+                    and (provider_best not in {3,5} or provider_best==best))
     families={
         "direct_serve_return_both":all(observed(k) for k in DIRECT),
         "serve_return_with_legacy_fallback_both":all(effective(p) for p in SIDES),
         "direct_positive_weighted_serve_return_both":all(observed(k) for k in DIRECT+WEIGHTS),
+        "direct_count_corroborated_serve_return_both":all(observed(k) and k in count_pairs for k in DIRECT),
         "surface_known":known("surface"),
         "tournament_round_format_known":all(known(k) for k in ("tournament","round_name","best_of")),
         "score_workload":observed("total_sets") and observed("total_games"),
@@ -239,6 +295,7 @@ def audit(history,receipt,model_path,expected_snapshot):
                 "odds":"separate publication/market eligibility, not winner-champion input"},
             "limitations":["Strict finished singles denominator; source corpus coverage not completeness versus external fixture universe.",
                 "Raw CDB ratings/ranks/metadata are not point-in-time sidecar or effective feature-state availability.",
+                "Direct weighted presence requires reciprocal rate/total consistency, not exact counts; count-corroborated is separately reported.",
                 "ACE/DF and sets/games source observations are specialist inputs, not winner-model requirements.",
                 "Native provider event claim aids ingestion/settlement, not a requirement for archived Elo math.",
                 "Per-set extras and excluded or masked features are not prediction coverage; no model accuracy replay.",

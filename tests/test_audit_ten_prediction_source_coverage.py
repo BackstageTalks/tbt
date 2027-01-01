@@ -11,9 +11,9 @@ import audit_ten_prediction_source_coverage as m
 
 
 def fixture():
-    return {"stats_json":{**{k:.6 for k in m.DIRECT},
+    return {"stats_json":{**{k:(.6 if "service" in k else .4) for k in m.DIRECT},
                           **{k:80 for k in m.WEIGHTS},"p1_aces":0,"p2_aces":3,
-                          "total_sets":2,"total_games":20,"deciding_set":0},
+                          "total_sets":2,"total_games":20,"deciding_set":0,"p1_sets_won":2,"p2_sets_won":0},
             "provider_context_json":{"_tbt_provider_event_id":"123",
                 "_tbt_event_identity":{"event_id":"123","home":"11","away":"22","status":"finished"}},
             "match_id":"1","player1_id":"11","player2_id":"22","winner_id":"11",
@@ -28,6 +28,7 @@ def test_direct_weighted_specialist_and_metadata_distinct(monkeypatch):
     r=fixture();before=copy.deepcopy(r)
     cells,meta,fam=m.historical_evidence(r,{"independent_direct_rates":True})
     assert fam["direct_serve_return_both"] and fam["direct_positive_weighted_serve_return_both"]
+    assert not fam["direct_count_corroborated_serve_return_both"]
     assert fam["ace_pair"] and not fam["df_pair"] and cells["p1_aces"]=="valid"
     assert fam["score_workload"] and fam["sets_games_score_format"]
     assert not fam["score_full_flags"] and not fam["raw_cdb_rank_both"]
@@ -41,7 +42,7 @@ def test_fallback_is_not_direct_or_weighted_coverage():
     cells,meta,fam=m.historical_evidence(r,{"independent_direct_rates":True})
     assert not fam["direct_serve_return_both"] and not fam["serve_return_with_legacy_fallback_both"]
     assert not fam["direct_positive_weighted_serve_return_both"]
-    assert cells["p2_return_points_total"]=="invalid" and cells["p2_return_points_won"]=="undefined"
+    assert cells["p2_return_points_total"]=="invalid" and cells["p2_return_points_won"]=="unknown"
     # Restore a valid p2 side; legacy artifacts discard the incomplete p1 direct
     # serve rate unless a generic first/second serve or ace_rate also exists.
     s["p2_return_points_total"]=80
@@ -88,3 +89,46 @@ def test_no_default_execution(monkeypatch):
         "--model","unused","--expected-snapshot-sha","a"*64])
     monkeypatch.setattr(m,"audit",lambda *a:unittest.TestCase().fail("no consent"))
     with unittest.TestCase().assertRaises(SystemExit):m.main()
+
+
+def test_score_winner_and_raw_best_of_conflicts():
+    champion={"independent_direct_rates":True}
+    r=fixture()
+    assert m.historical_evidence(r,champion)[2]["sets_games_score_format"]
+    r["winner_id"]="22"
+    assert not m.historical_evidence(r,champion)[2]["sets_games_score_format"]
+    r["winner_id"]="11";r["best_of"]=5
+    _,meta,fam=m.historical_evidence(r,champion)
+    assert meta["best_of"]=="invalid" and not fam["sets_games_score_format"]
+    r["best_of"]=None
+    assert m.historical_evidence(r,champion)[2]["sets_games_score_format"]
+    r["stats_json"].update(p1_sets_won=3,p2_sets_won=3,total_sets=6)
+    assert not m.historical_evidence(r,champion)[2]["sets_games_score_format"]
+
+
+def test_reciprocal_rates_counts_and_denominators():
+    champion={"independent_direct_rates":True}
+    r=fixture();s=r["stats_json"]
+    for k in m.DIRECT:
+        stem=k.removesuffix("_won")
+        s[stem+"_won_n"]=48 if "service" in k else 32
+        s[stem+"_total_n"]=80
+    assert m.historical_evidence(r,champion)[2]["direct_count_corroborated_serve_return_both"]
+    s["p1_service_points_won_n"]=1
+    cells,_,fam=m.historical_evidence(r,champion)
+    assert cells["p1_service_points_won"]=="unknown" and not fam["direct_positive_weighted_serve_return_both"]
+    assert not fam["direct_count_corroborated_serve_return_both"]
+    r=fixture();s=r["stats_json"];s.update({k:.6 for k in m.DIRECT})
+    cells,_,fam=m.historical_evidence(r,champion)
+    assert all(cells[k]=="unknown" for k in m.DIRECT)
+    assert not fam["direct_serve_return_both"] and not fam["direct_positive_weighted_serve_return_both"]
+    r=fixture();r["stats_json"]["p1_service_points_total"]=81
+    assert not m.historical_evidence(r,champion)[2]["direct_positive_weighted_serve_return_both"]
+    # Both individually rounded rates can look valid, but exact counts cannot
+    # jointly win more points than the common total.
+    r=fixture();s=r["stats_json"]
+    for k in m.DIRECT:
+        stem=k.removesuffix("_won")
+        s[stem+"_total_n"]=s[stem+"_total"]=200
+        s[stem+"_won_n"]=121 if "service" in k else 80
+    assert not m.historical_evidence(r,champion)[2]["direct_count_corroborated_serve_return_both"]
