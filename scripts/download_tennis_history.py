@@ -670,7 +670,7 @@ def _record_budget_stop(report, exc):
 
 
 def auto_statistics_order(candidates, prediction_players, now, request_count=None, *, day_hit=None, policy=None,
-                          preferred_year=None):
+                          preferred_year=None, target_regular_floor=None):
     from collections import deque
     def within_day(match):
         # Break ties by newest UTC day. Reusable identity avoids a detail lookup.
@@ -684,7 +684,8 @@ def auto_statistics_order(candidates, prediction_players, now, request_count=Non
     for match in regular:
         players = {str(match.player1_id), str(match.player2_id)}
         tier = 0 if match.scheduled_at >= recent else 1 if players & prediction_players else 2
-        group = groups.setdefault((preferred_year is not None and utc_year(match) != preferred_year,
+        group = groups.setdefault((target_regular_floor is not None and utc_year(match) < target_regular_floor,
+                                   preferred_year is not None and utc_year(match) != preferred_year,
                                    tier, -match.scheduled_at.year), {})
         group.setdefault(str(match.tour).lower(), []).append(match)
     for key in sorted(groups):
@@ -1264,13 +1265,19 @@ def main():
                     explicit_backfill=os.getenv("BLINQ_HISTORY_BACKFILL_NOW") == "true",
                     followup=bool(os.getenv("NIGHT_FOLLOWUP_CLAIM")),
                     configured=os.getenv("BLINQ_CDB_PRIORITY_YEAR"))
+                # Explicit default-OFF owner coverage lane. No override of an
+                # explicitly older selected year, manual backfill or followup.
+                target_floor = (2020 if os.getenv("BLINQ_CDB_TARGET_REGULAR_FIRST") == "on"
+                                and selected_year is not None and selected_year >= 2020 else None)
+                report["statistics_target_regular_floor"] = target_floor
                 paid_statistics = EmptyEventOrder(
                     statistics_candidates, matches, clock,
                     stop_empty_day=(os.getenv("BLINQ_HISTORY_BACKFILL_NOW") != "true"
                                     and not os.getenv("NIGHT_FOLLOWUP_CLAIM")),
                     # The bounded discovery rotation must also protect daytime
                     # from a prefix consisting entirely of an older cohort.
-                    diverse_night_probe=selected_year is not None, preferred_year=selected_year)
+                    diverse_night_probe=selected_year is not None, preferred_year=selected_year,
+                    target_regular_floor=target_floor)
                 if selected_year is not None:
                     report["statistics_priority_match_year"] = selected_year
                 if paid_statistics.stop_empty_day and os.getenv("CDB_YIELD_INPUT"):
@@ -1278,7 +1285,7 @@ def main():
                 paid_statistics.candidates = auto_statistics_order(
                     statistics_candidates, players, clock, lambda: provider.request_count,
                     day_hit=paid_statistics.has_day_hit if paid_statistics.stop_empty_day else None,
-                    policy=paid_statistics.policy, preferred_year=selected_year)
+                    policy=paid_statistics.policy, preferred_year=selected_year, target_regular_floor=target_floor)
             itf_denied = False
             itf_run_cap_deferred = False
             empty_events = paid_statistics if auto else None
@@ -1324,7 +1331,7 @@ def main():
                 per_set_before = (match.provider_payload or {}).get("_tbt_statistics_by_set")
                 requests_before = provider.request_count
                 prior_stats_calls = endpoint_calls(STATS)
-                deferred_trial = auto and bool(empty_events.deferred_asked)
+                deferred_trial = auto and empty_events.is_deferred_trial
                 try:
                     with itf_budget.for_candidate(provider, match):
                         if deferred_trial:
