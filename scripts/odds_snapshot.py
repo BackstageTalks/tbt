@@ -660,8 +660,16 @@ def require_archive_capacity(*, before_reservation=False):
     if not os.getenv("GH_TOKEN", "").strip():
         raise RuntimeError("Private archive credential missing; no provider capture")
     try:
-        result = subprocess.run(["gh", "api", "rate_limit", "--jq", ".resources.core"],
-                                capture_output=True, text=True, timeout=10, check=True)
+        # Retry only the idempotent GitHub read, never a reservation or capture.
+        for attempt in range(2):
+            try:
+                result = subprocess.run(["gh", "api", "rate_limit", "--jq", ".resources.core"],
+                                        capture_output=True, text=True, timeout=10, check=True)
+                break
+            except subprocess.SubprocessError:
+                if attempt:
+                    raise
+                time.sleep(2)
         core = json.loads(result.stdout)
         remaining, limit, reset = core["remaining"], core["limit"], core["reset"]
         now = int(time.time())
