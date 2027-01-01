@@ -12579,13 +12579,3 @@ body#blinqPremium .admin-pwa-usage .admin-activity-foot{margin:12px 0 0;color:#a
   body#blinqPremium .admin-pwa-usage .admin-pwa-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
   body#blinqPremium .admin-pwa-usage .admin-activity-head-actions button{min-height:44px}
 }
-
-/* Keep TT league artwork square and centered in every badge size. */
-body#blinqPremium .hub-tournament-pro .hub-tournament-logo > img[data-tournament-logo][src^="/assets/tt-leagues/"]{
-  position:absolute!important;
-  inset:0!important;
-  margin:auto!important;
-  width:88%!important;
-  height:88%!important;
-  border-radius:20%;
-}

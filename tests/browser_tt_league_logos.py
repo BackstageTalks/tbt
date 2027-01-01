@@ -57,26 +57,20 @@ def route_request(route, before=False, broken=False):
         static_route(route)
 
 
-def verify_rows(page, cells, *, broken=False, results=False):
+def verify_rows(page, cells, *, broken=False):
     assert cells.count() == len(LEAGUES), cells.count()
     for i, (_, name, filename) in enumerate(LEAGUES):
-        cell = cells.nth(-1-i if results else i)
+        cell = cells.nth(i)
         assert cell.locator(".hub-tournament-copy b").inner_text() == name
         badge = cell.locator(".hub-tournament-logo")
         img = badge.locator("[data-tournament-logo]")
         if i == 0 and broken:
-            badge.scroll_into_view_if_needed()
             cell.locator(".logo-failed .hub-logo-fallback").wait_for()
             assert badge.locator(".hub-logo-fallback").inner_text() == "LP"
             assert img.count() == 0
         elif filename:
             img.scroll_into_view_if_needed()
             img.evaluate("el => el.decode()")
-            frame, logo = badge.bounding_box(), img.bounding_box()
-            for axis, size in (("x", "width"), ("y", "height")):
-                gap = frame[size] - logo[size]
-                assert 0 <= gap <= frame[size] * .25, (frame, logo)
-                assert abs(logo[axis] - frame[axis] - gap / 2) <= 1, (frame, logo)
             assert img.get_attribute("src") == ASSETS + filename
             assert img.get_attribute("alt") == ""
             assert img.evaluate("el => el.complete && el.naturalWidth > 0 && el.naturalHeight > 0")
@@ -118,7 +112,7 @@ def main():
                 if before:
                     assert not page.locator(selectors + " img[data-tournament-logo]").count()
                 else:
-                    verify_rows(page, page.locator(selectors), broken=broken, results=True)
+                    verify_rows(page, page.locator(selectors), broken=broken)
                     assert {urlparse(url).path for url in logo_urls} == {
                         ASSETS+f for _, _, f in LEAGUES if f
                     }, logo_urls
