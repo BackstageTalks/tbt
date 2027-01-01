@@ -600,6 +600,7 @@ jobs:
           node tests/test_membership_duration_admin_runtime.cjs
           node tests/test_721_codex_ui_coverage.cjs
           node --check web/admin-csv-export.js
+          node tests/test_android_one_notification.cjs
           node tests/test_admin_csv_export.cjs
           node tests/test_local_aces_results_equivalence.cjs
           node tests/live_aces_price_verification.cjs web/app.js

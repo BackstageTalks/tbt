@@ -11,16 +11,52 @@ self.addEventListener('push', event => {
     const expires = Date.parse(data.expires_at || '');
     if (!Number.isFinite(expires) || expires <= Date.now()) return;
   }
-  event.waitUntil(self.registration.showNotification(title, {
-    body,
+  const item = {title, body, url, type, tag: String(data.tag || `blinq-${type}`), expires_at: data.expires_at || ''};
+  if (!onAndroid()) return event.waitUntil(showPush(item));
+  // One at a time, so that two pushes in the same moment both end up in the bundle.
+  pushQueue = pushQueue.catch(() => {}).then(() => showPush(item));
+  event.waitUntil(pushQueue);
+});
+
+let pushQueue = Promise.resolve();
+const BUNDLE_TAG = 'blinq-bundle';
+const onAndroid = () => /\bAndroid\b/.test(self.navigator?.userAgent || '');
+
+// Android swaps the icon of two or more notifications for generic squares, so there they become one.
+async function showPush(item) {
+  const options = {
+    body: item.body,
     icon: '/assets/BlinQ-app-icon-192.webp?v=iq-round-1',
     // Android keeps only the shape of the badge: white on transparent, never a filled icon.
     badge: '/assets/blinq-badge-192.png?v=2',
-    tag: String(data.tag || `blinq-${type}`),
-    renotify: type === 'live_watch' || type === 'alert',
-    data: {url, type},
-  }));
-});
+    tag: item.tag,
+    renotify: item.type === 'live_watch' || item.type === 'alert',
+    data: {url: item.url, type: item.type, items: [item]},
+  };
+  let open = [];
+  if (onAndroid()) {
+    try { open = await self.registration.getNotifications(); } catch { open = []; }
+  }
+  const earlier = open.flatMap(old => old.data?.items ||
+    [{title: old.title, body: old.body, url: old.data?.url, type: old.data?.type, tag: old.tag}])
+    .filter(old => old.tag !== item.tag && !(Date.parse(old.expires_at || '') <= Date.now()));
+  if (!earlier.length) {
+    await self.registration.showNotification(item.title, options);
+    open.filter(old => old.tag !== item.tag).forEach(old => old.close());
+    return;
+  }
+  const items = [item, ...earlier];
+  // A heading all of them share is said once; otherwise each line carries its own.
+  const shared = items.every(row => row.title === item.title);
+  await self.registration.showNotification(shared ? item.title : 'BlinQ', {
+    ...options,
+    body: items.slice(0, 6).map(row => shared ? row.body : [row.title, row.body].filter(Boolean).join(' ')).join('\n'),
+    tag: BUNDLE_TAG,
+    renotify: true,
+    data: {url: items.every(row => row.url === item.url) ? item.url : '/#predictions', type: item.type, items},
+  });
+  open.filter(old => old.tag !== BUNDLE_TAG).forEach(old => old.close());
+}
 
 // Push payload URLs are not trusted navigation destinations.
 function safeNotificationTarget(value) {
