@@ -89,6 +89,7 @@ from tbt.services.doubles_selection import (
 )
 from tbt.services.comeback_projection import annotate_live_second_set_projections
 from tbt.services.market_selection import (
+    winner_input_audit,
     annotate_market_publication_candidates,
     build_selection_candidate_snapshot,
     attach_market_sections_to_feed,
@@ -1163,6 +1164,7 @@ def _publish_predictions(
     print(json.dumps({"match_winner_selection_audit": {
         "betting_day": public_offer_day,
         "prediction_rows": len(predictions),
+        "winner_inputs": winner_input_audit(ledger_predictions, public_offer_day),
         "priced_rows": (_selection_audit.get("selection_counts") or {}).get("priced_match_winner_rows"),
         "top_qualified": len(feed.get("top_daily_picks") or []),
         "value_qualified": len(feed.get("value_picks") or []),
@@ -3368,8 +3370,10 @@ def main():
                 winners_now = datetime.now(timezone.utc)
                 winner_offer = load_offer(morning_board() if morning_board else State("pulse-sk"), winners_now)
                 if projection_odds_cap:
+                    sk_skips = {}
                     predictions, sk_winners = attach_winners(
-                        predictions, winner_offer, odds_report.get("betting_day"), winners_now)
+                        predictions, winner_offer, odds_report.get("betting_day"), winners_now, skip_counts=sk_skips)
+                    sk_winners["matched_row_skips"] = sk_skips
                 else:
                     sk_winners = {"status": "display_only"}
             except Exception as exc:

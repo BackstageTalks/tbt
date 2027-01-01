@@ -551,7 +551,7 @@ def apply_offer(ace_picks, links, predictions, select, now):
                      if (row.get("market"), str(row.get("event_id"))) not in taken], stats
 
 
-def attach_winners(predictions, offer, day, now, match=match_events):
+def attach_winners(predictions, offer, day, now, match=match_events, *, skip_counts=None):
     """Slovak winner price for today's matches no other provider priced: best book for the model's pick, its own pair."""
     from tbt.services.market_selection import (_belongs_to_public_offer_day, attach_match_winner_market,
                                                extract_match_winner_odds)
@@ -559,12 +559,24 @@ def attach_winners(predictions, offer, day, now, match=match_events):
     for row in predictions:
         slots = [i for i, side in enumerate(("player1", "player2"))
                  if str((row.get(side) or {}).get("id") or "") == str(row.get("winner_id") or "-")]
+        linked = [(event, order) for event, order in links.get(str(row.get("event_id")), ())
+                  if event.get("winner")]
+        if not linked:
+            rows.append(row)
+            continue
+        reason = None
+        if (row.get("betting") or {}).get("odds"):
+            reason = "already_priced"
+        elif len(slots) != 1:
+            reason = "ambiguous_winner"
+        elif not _open(row, now):
+            reason = "not_open"
+        elif not day or not _belongs_to_public_offer_day(row, day):
+            reason = "outside_offer_day"
         found = []
-        if (not (row.get("betting") or {}).get("odds") and len(slots) == 1 and _open(row, now)
-                and day and _belongs_to_public_offer_day(row, day)):
-            for event, order in links.get(str(row.get("event_id")), ()):
-                if event.get("winner"):
-                    found.append(({order[int(slot)]: odds for slot, odds in event["winner"].items()}, event))
+        if reason is None:
+            for event, order in linked:
+                found.append(({order[int(slot)]: odds for slot, odds in event["winner"].items()}, event))
         market = None
         if found:
             pair, event = max(found, key=lambda item: item[0][slots[0]])
@@ -579,6 +591,9 @@ def attach_winners(predictions, offer, day, now, match=match_events):
             row = attach_match_winner_market(row, market, captured_at=_clock(event["captured_at"]),
                                              provider_id=PROVIDER_ID, betting_day=day)
             attached += 1
+        elif skip_counts is not None:
+            key = reason or "invalid_market"
+            skip_counts[key] = skip_counts.get(key, 0) + 1
         rows.append(row)
     return rows, {"matched_events": sum(any(event.get("winner") for event, _ in linked) for linked in links.values()),
                   "attached": attached}
