@@ -37,6 +37,7 @@ jobs:
         env:
           PYTHONPATH: api:scripts
           WEEKS: ${{ inputs.weeks }}
+          BLINQ_MATCHSTAT_DURABLE_BUDGET: ${{ vars.BLINQ_MATCHSTAT_DURABLE_BUDGET || 'off' }}
           MATCHSTAT_RAPIDAPI_KEY: ${{ secrets.MATCHSTAT_RAPIDAPI_KEY || secrets.RAPIDAPI_KEY }}
           RAPIDAPI_KEY_B: ${{ secrets.RAPIDAPI_KEY_B }}
           RAPIDAPI_KEY_BT: ${{ secrets.RAPIDAPI_KEY_BT }}

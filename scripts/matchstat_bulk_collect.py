@@ -31,6 +31,7 @@ import httpx
 from _bootstrap import ROOT  # noqa: F401
 from tbt.providers.budget import RequestBudgetExceeded
 from tbt.providers.guarded_rapidapi import GuardedRapidApiHttp
+from matchstat_window_budget import Hold, WindowBudget
 
 HOST = "tennis-api-atp-wta-itf.p.rapidapi.com"
 BASE = f"https://{HOST}/tennis/v2"
@@ -71,17 +72,18 @@ def accounts(env):
 
 
 class Client:
-    def __init__(self, key, max_requests, keep, http=None, sleep=time.sleep):
+    def __init__(self, key, max_requests, keep, http=None, sleep=time.sleep, window_budget=None):
         if not key and http is None:
             raise Stop("credentials_missing")
         self.max, self.keep = max_requests, keep
+        self.window_budget = window_budget
         if http is None:
             try:
                 # Shared atomic reservation + mandatory provider header live in the adapter.
                 # Separate free subscription with its own provider quota header; it must
                 # not consume or be gated by the paid TennisAPI shared daily budget.
                 http = GuardedRapidApiHttp(key, HOST, timeout=30.0, provider_reserve=keep,
-                                           budget=_own_quota_budget)
+                                           budget=window_budget if window_budget is not None else _own_quota_budget)
             except Exception as exc:
                 raise Stop("shared_budget_unavailable") from exc
         self.http = http
@@ -89,6 +91,8 @@ class Client:
         self.by_endpoint = {}
 
     def get(self, kind, path, params=None):
+        if self.window_budget is not None:
+            return self._once(kind, path, params)  # never retry an uncertain debit
         for attempt in range(2):
             try:
                 return self._once(kind, path, params)
@@ -102,6 +106,13 @@ class Client:
             raise Stop("run_cap_reached")
         if self.remaining is not None and self.remaining <= self.keep:
             raise Stop("provider_remaining_reached")
+        if self.window_budget is not None:
+            try:
+                self.remaining = self.window_budget.available()
+            except Hold as exc:
+                raise Stop(str(exc)) from None
+            if self.remaining <= self.keep:
+                raise Stop("provider_remaining_reached")
         wait = 1.0 - (time.monotonic() - self._last)
         if wait > 0:
             self.sleep(wait)
@@ -110,6 +121,8 @@ class Client:
         self.by_endpoint[kind] = self.by_endpoint.get(kind, 0) + 1
         try:
             resp = self.http.get(BASE + path, params=params)
+        except Hold as exc:
+            raise Stop(str(exc)) from None
         except RequestBudgetExceeded as exc:
             raise Stop("guard: " + str(exc)[:120]) from None
         except httpx.TimeoutException as exc:
@@ -122,6 +135,13 @@ class Client:
             self.remaining = None
             # Keep everything captured so far; never include the URL or headers.
             raise Stop("transport_" + type(exc).__name__) from None
+        if self.window_budget is not None:
+            if not 200 <= resp.status_code < 300:
+                raise Stop(f"http_{resp.status_code}")  # pending reservation stays spent
+            try:
+                self.window_budget.confirm(resp)
+            except Hold as exc:
+                raise Stop(str(exc)) from None
         raw = resp.headers.get("x-ratelimit-requests-remaining")
         if raw is None or not str(raw).strip().isdigit():
             self.remaining = None
@@ -140,7 +160,8 @@ class Client:
 class KeyPool:
     """Client facade over several keys; moves on only when the current key stops."""
 
-    def __init__(self, clients):
+    def __init__(self, clients, strict=False):
+        self.strict = strict
         self.clients = list(clients)   # [(label, Client)]
         if not self.clients:
             raise Stop("credentials_missing")
@@ -153,6 +174,8 @@ class KeyPool:
                 return client.get(kind, path, params)
             except Stop as exc:
                 self.stops[label] = str(exc)
+                if self.strict and str(exc) not in ("run_cap_reached", "provider_remaining_reached"):
+                    raise  # no same-request fallback after failure or uncertainty
                 self.index += 1
         raise Stop("all_keys_stopped")
 
@@ -176,6 +199,16 @@ class KeyPool:
     def key_report(self):
         return {label: {"requests": c.attempts, "remaining": c.remaining,
                         "stop_reason": self.stops.get(label)} for label, c in self.clients}
+
+
+def build_pool(found, cap, keep, env=os.environ):
+    flag = env.get("BLINQ_MATCHSTAT_DURABLE_BUDGET", "off")
+    if flag not in ("", "off", "on"):
+        raise Stop("quota_flag_invalid")
+    strict = flag == "on"
+    return KeyPool(((label, Client(key, cap, keep,
+                    window_budget=WindowBudget(label, key) if strict else None))
+                    for label, key in found), strict=strict)
 
 
 def rows_of(payload):
@@ -518,7 +551,7 @@ def main():
         found = accounts(os.environ)
         if a.probe_path:
             found = found[:1]   # a probe is exactly one call on one key
-        client = KeyPool((label, Client(key, a.max_requests, a.keep)) for label, key in found)
+        client = build_pool(found, a.max_requests, a.keep)
     except Stop as exc:
         raise SystemExit(f"BLOCKED: {exc}") from None
     if a.probe_path:

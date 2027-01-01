@@ -13,7 +13,7 @@ import os
 import re
 
 import _bootstrap  # noqa: F401
-from matchstat_bulk_collect import Client, KeyPool, Stop, accounts, rows_of
+from matchstat_bulk_collect import Client, KeyPool, Stop, accounts, rows_of, build_pool
 from tennis_state import State, StateError
 
 # The last pinned list of each tour is read again once: it proves both sources agree.
@@ -181,7 +181,7 @@ def main():
     if not 1 <= args.weeks <= 200 or not 1 <= args.max_requests <= 50:
         raise SystemExit("weeks must be 1..200 and max-requests 1..50")
     today = datetime.now(timezone.utc).date()
-    client = KeyPool((label, Client(key, args.max_requests, 0)) for label, key in accounts(os.environ))
+    client = build_pool(accounts(os.environ), args.max_requests, 0)
     report = collect(State("rank-weekly"), client, today, args.weeks)
     report["requests"] = client.attempts
     print(json.dumps(report, sort_keys=True, indent=1))
