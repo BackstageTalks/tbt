@@ -36,7 +36,7 @@ from tbt.services.tennisapi_extras_enrichment import needs_extras, enrich_event_
 
 from release_store import ReleaseStore
 from date_window import history_window
-from empty_event_order import EmptyEventOrder, selected_priority_year, utc_year
+from empty_event_order import EmptyEventOrder, TARGET_FALLBACK_BOUNDARY, selected_priority_year, utc_year
 import api_pro_yield
 from hourly_extras_queue import HourlyExtrasQueue, extras_yield_guard_enabled
 from history_backfill import PROBE_DAYS, REQUEST_RESERVE, LegacyTwinFilter, next_task, rescan_days, split_years
@@ -670,7 +670,7 @@ def _record_budget_stop(report, exc):
 
 
 def auto_statistics_order(candidates, prediction_players, now, request_count=None, *, day_hit=None, policy=None,
-                          preferred_year=None, target_regular_floor=None):
+                          preferred_year=None, target_regular_floor=None, emit_target_boundary=False):
     from collections import deque
     def within_day(match):
         # Break ties by newest UTC day. Reusable identity avoids a detail lookup.
@@ -688,7 +688,13 @@ def auto_statistics_order(candidates, prediction_players, now, request_count=Non
                                    preferred_year is not None and utc_year(match) != preferred_year,
                                    tier, -match.scheduled_at.year), {})
         group.setdefault(str(match.tour).lower(), []).append(match)
+    boundary_sent = False
     for key in sorted(groups):
+        # Yield the boundary BEFORE measuring any fallback tour's request
+        # counter. Early target discovery cannot be charged to that tour.
+        if emit_target_boundary and target_regular_floor is not None and key[0] and not boundary_sent:
+            boundary_sent = True
+            yield TARGET_FALLBACK_BOUNDARY
         tours = {tour: deque(sorted(rows, key=within_day))
                  for tour, rows in groups[key].items()}
         # Balance paid attempts inside each priority/year. With one queue empty,
@@ -708,6 +714,8 @@ def auto_statistics_order(candidates, prediction_players, now, request_count=Non
             served[tour] += 1
             if not tours[tour]:
                 del tours[tour]
+    if emit_target_boundary and target_regular_floor is not None and itf and not boundary_sent:
+        yield TARGET_FALLBACK_BOUNDARY
     def itf_priority(match):
         cost, *ties = within_day(match)
         # Within each gap size, keep fresh matches first. For older ITF
@@ -1285,7 +1293,8 @@ def main():
                 paid_statistics.candidates = auto_statistics_order(
                     statistics_candidates, players, clock, lambda: provider.request_count,
                     day_hit=paid_statistics.has_day_hit if paid_statistics.stop_empty_day else None,
-                    policy=paid_statistics.policy, preferred_year=selected_year, target_regular_floor=target_floor)
+                    policy=paid_statistics.policy, preferred_year=selected_year, target_regular_floor=target_floor,
+                    emit_target_boundary=target_floor is not None)
             itf_denied = False
             itf_run_cap_deferred = False
             empty_events = paid_statistics if auto else None

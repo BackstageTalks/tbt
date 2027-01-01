@@ -20,6 +20,8 @@ MONTH_MISSES = 40  # The same for a whole level in one month.
 PROBE = 20  # Deferred matches asked per run while none of them has statistics.
 SETTLED_AFTER = timedelta(days=7)  # Fresh matches may still receive statistics.
 EMPTY = "empty_whole_match_statistics"
+# Internal generator marker: no match, no provider request, no cohort accounting.
+TARGET_FALLBACK_BOUNDARY = object()
 
 
 def priority_year(now, configured=None):
@@ -78,6 +80,8 @@ class EmptyEventOrder:
         self.target_regular_floor = target_regular_floor
         self.target_discovery_before_fallback = False
         self.is_deferred_trial = False
+        self._probe_all_empty = True
+        self._probe_prefix_min = None
         self.candidates = candidates
         self.settled_before = now - SETTLED_AFTER
         self.hits, self.misses = defaultdict(int), defaultdict(int)
@@ -196,11 +200,25 @@ class EmptyEventOrder:
         later = []
         fallback = False
         for match in self.candidates:
+            if match is TARGET_FALLBACK_BOUNDARY:
+                if self.target_regular_floor is None or fallback:
+                    raise ValueError("Unexpected target fallback boundary")
+                fallback = True
+                if later:
+                    self.target_discovery_before_fallback = True
+                    yield from self._discover(later, PROBE)
+                    later = []
+                continue
             if self.target_regular_floor is not None:
                 target = self._target_regular(match)
                 if target and fallback:
                     raise ValueError("Target regular queue must precede fallback")
                 if not target and not fallback:
+                    # Lazy paid-order generators must emit an explicit marker
+                    # BEFORE they suspend at a fallback candidate. Lists have
+                    # no request-counter suspension and may infer the boundary.
+                    if not isinstance(self.candidates, (list, tuple)):
+                        raise ValueError("Missing target fallback boundary")
                     fallback = True
                     if later:
                         self.target_discovery_before_fallback = True
@@ -244,9 +262,15 @@ class EmptyEventOrder:
         recovered = []
         # Sample at least a quarter of the discovery allowance and cover
         # the first regular cohort rotation before stopping on pure misses.
-        prefix = max(PROBE // 4, len(next((r for r in rotations if r), ())))
-        all_empty = True
-        local_asked = 0
+        if any(rotations) and self._probe_prefix_min is None:
+            self._probe_prefix_min = max(PROBE // 4, len(next(r for r in rotations if r)))
+        # The first tranche may have exactly enough empty days to satisfy the
+        # prefix but no remaining rotations. A later tranche must not reset it.
+        if (allowance and any(rotations) and self.stop_empty_day
+                and self._probe_all_empty and self._probe_prefix_min is not None
+                and self.probe_yielded >= self._probe_prefix_min):
+            self.empty_prefix_stop = True
+            allowance = 0
         for _ in range(allowance):
             rotation = next((rotation for rotation in rotations if rotation), None)
             if rotation is None:
@@ -259,7 +283,6 @@ class EmptyEventOrder:
                          if before is False else None)
             self.deferred_asked += 1
             self.probe_yielded += 1
-            local_asked += 1
             self._count_cohort(match, "discovery_yielded")
             if self.diverse_night_probe:
                 tour, year = self._probe_cohort(match)
@@ -269,7 +292,7 @@ class EmptyEventOrder:
             answer = _answer(match)
             # A skipped lookup can leave an old empty marker unchanged.
             fresh_empty = answer is False and old_empty != match.provider_payload["_tbt_statistics"]
-            all_empty = all_empty and fresh_empty
+            self._probe_all_empty = self._probe_all_empty and fresh_empty
             if before is not True and answer is True:
                 recovered.append(rows)
             elif rows and self.stop_empty_day and fresh_empty:
@@ -280,7 +303,8 @@ class EmptyEventOrder:
                 cohort.append(rows)
             if cohort:
                 rotation.append(cohort)
-            if (self.stop_empty_day and all_empty and prefix <= local_asked < allowance
+            if (self.stop_empty_day and self._probe_all_empty
+                    and self._probe_prefix_min <= self.probe_yielded < PROBE
                     and any(rotations)):
                 self.empty_prefix_stop = True
                 break
