@@ -2,6 +2,7 @@
 import copy
 from datetime import datetime, date, timedelta, timezone
 import unittest
+from unittest import mock
 from scripts import cito_archive_gap_pilot as m
 
 
@@ -149,6 +150,60 @@ class TestCito(unittest.TestCase):
         self.assertEqual(m.run([],**opts)["attempts"],1)
         env["CITO_APPROVAL"]=m.APPROVAL
         self.assertEqual(m.run([],**opts)["attempts"],0)
+
+    def test_canonical_transport_cito_window_and_fail_closed(self):
+        import httpx
+        from tbt.providers import guarded_rapidapi as g
+        now=datetime(2027,1,1,10,0,tzinfo=timezone.utc)
+        reset=now+timedelta(days=29)
+        env=dict(GITHUB_REPOSITORY="BackstageTalks/tbt",GITHUB_REF="refs/heads/main",
+            GITHUB_EVENT_NAME="workflow_dispatch",GITHUB_RUN_ATTEMPT="1",CITO_BULK_ENABLED="on",
+            CITO_MODE="bulk_probe",CITO_APPROVAL=m.BULK_APPROVAL,CITO_APPROVED_SHA="a"*40,GITHUB_SHA="a"*40,
+            CITO_FREE_NO_CONCURRENT="true",CITO_RAPIDAPI_KEY="synthetic",CITO_PROOF_UTC=now.isoformat(),
+            CITO_RESET_UTC=reset.isoformat(),CITO_REMAINING="489")
+        calls=[]; reserved=[]
+        real=httpx.Client
+        _,_,_,p=fixture()
+        def handler(req):
+            self.assertTrue(reserved)
+            calls.append(req.url.path)
+            self.assertEqual(req.url.host,m.HOST)
+            self.assertEqual(req.headers["x-rapidapi-key"],"synthetic")
+            hdr={"x-ratelimit-requests-limit":"500","x-ratelimit-requests-remaining":str(489-len(calls)),
+                 "x-ratelimit-requests-reset":str(int((reset-now).total_seconds()))}
+            return httpx.Response(200 if len(calls)==1 else 429,headers=hdr if len(calls)==1 else {},json=p)
+        def make(*args,**kw):
+            self.assertIs(kw.get("trust_env"),False)
+            self.assertIs(kw.get("follow_redirects"),False)
+            return real(transport=httpx.MockTransport(handler),**kw)
+        def hold(*_):
+            reserved.append(True)
+            return True
+        with self.assertRaises(g.SharedBudgetUnavailable):
+            g.GuardedRapidApiHttp("synthetic",m.HOST)
+        with self.assertRaises(g.SharedBudgetUnavailable):
+            g.GuardedRapidApiHttp("synthetic",m.HOST,budget=lambda:None,provider_reserve=0)
+        with mock.patch.object(g.httpx,"Client",side_effect=make), mock.patch.object(g,"_enforce_provider_day_hard_stop",lambda:None):
+            report=m.run([],env=env,reservation=hold,clock=lambda:now,pause=lambda _:None)
+            self.assertEqual(report["attempts"],2)
+            self.assertEqual(report["reason"],"provider_access_or_limit")
+            self.assertEqual(calls,["/matches","/matches/stats"])
+            calls.clear();reserved.clear()
+            report=m.run([],env=env,reservation=lambda *_:False,clock=lambda:now,pause=lambda _:None)
+            self.assertEqual(report["attempts"],0)
+            self.assertFalse(calls)
+
+    def test_window_callback_immutable_cap_and_close(self):
+        now=datetime(2027,1,1,10,0,tzinfo=timezone.utc)
+        from tbt.providers import guarded_rapidapi as g
+        with self.assertRaises(g.SharedBudgetUnavailable):
+            g.CitoReservedWindowBudget(2,now+timedelta(days=1),lambda:now,lambda:False)
+        budget=g.CitoReservedWindowBudget(2,now+timedelta(days=1),lambda:now,lambda:True)
+        budget();budget()
+        with self.assertRaises(g.RequestBudgetExceeded): budget()
+        self.assertEqual(budget.spent,2)
+        budget.close()
+        with self.assertRaises(g.RequestBudgetExceeded): budget()
 
     def test_budget_and_no_canonical_claim(self):
         c,row,d,p=fixture()

@@ -7,6 +7,7 @@ headroom as the canonical TennisAPI client. No direct request is permitted.
 from __future__ import annotations
 
 import os
+from datetime import timedelta
 import time
 from urllib.parse import urlsplit
 
@@ -22,10 +23,37 @@ from .rapidapi import (
 from .shared_budget import SharedBudgetUnavailable, from_environment
 
 
+class CitoReservedWindowBudget:
+    """Prepay an immutable provider-window reservation, then meter attempts.
+
+    The caller must supply the actual private atomic tag create/readback.
+    No token/callback is issued when reservation fails or is ambiguous.
+    A closed or exhausted token cannot be reused.
+    """
+    def __init__(self, cap, reset, clock, reserve_window):
+        if type(cap) is not int or cap not in (2,6) or reset-clock()<=timedelta(minutes=2):
+            raise SharedBudgetUnavailable("Invalid Cito free window allocation")
+        if reserve_window() is not True:
+            raise SharedBudgetUnavailable("Cito free window reservation unavailable")
+        self.cap,self.reset,self.clock=cap,reset,clock
+        self.spent=0
+        self.closed=False
+
+    def __call__(self):
+        if self.closed or self.spent>=self.cap or self.clock()>=self.reset-timedelta(minutes=2):
+            raise RequestBudgetExceeded("Cito prepaid allowance exhausted or expired")
+        self.spent+=1
+
+    def close(self):
+        self.closed=True
+
+
 class GuardedRapidApiHttp:
     # Separately subscribed free plans whose whole daily allowance is below the
     # paid-provider headroom may use a smaller, explicit per-host reserve.
-    SMALL_PLAN_HOSTS = {"tennis-api-atp-wta-itf.p.rapidapi.com"}
+    SMALL_PLAN_HOSTS = {"tennis-api-atp-wta-itf.p.rapidapi.com",
+                        "tennis-atp-wta-itf-live-scores-and-point-by-point-stats.p.rapidapi.com"}
+    CITO_HOST = "tennis-atp-wta-itf-live-scores-and-point-by-point-stats.p.rapidapi.com"
 
     def __init__(self, key: str, host: str, *, budget=None, timeout: float = 20.0,
                  provider_reserve: int | None = None):
@@ -36,11 +64,14 @@ class GuardedRapidApiHttp:
         if provider_reserve is not None and (
                 self.host not in self.SMALL_PLAN_HOSTS or not 0 <= int(provider_reserve) <= 50):
             raise ValueError("Custom provider reserve only for approved small-plan hosts")
+        if self.host == self.CITO_HOST and (not isinstance(budget,CitoReservedWindowBudget) or provider_reserve != 0):
+            raise SharedBudgetUnavailable("Cito requires an explicit separately metered free-plan window reservation")
         self.provider_reserve = provider_reserve
         self.budget = budget if budget is not None else from_environment()
         if self.budget is None:
             raise SharedBudgetUnavailable("Paid RapidAPI calls require an atomic shared budget")
-        self.client = httpx.Client(timeout=timeout)
+        self.client = (httpx.Client(timeout=timeout, trust_env=False, follow_redirects=False)
+                       if self.host == self.CITO_HOST else httpx.Client(timeout=timeout))
         self._usage_spool = UsageSpool.from_environment()
         self.attempts = 0
         self.remaining = None
@@ -132,11 +163,18 @@ class GuardedRapidApiHttp:
             if spool is not None:
                 spool.finish(usage_id, status=status, outcome=outcome, remaining=remaining,
                              missing_header=(remaining is None) if status is not None else None)
+        if self.host == self.CITO_HOST and status != 200:
+            # Preserve the actual HTTP outcome even if a failed request omits
+            # billing headers. This token is permanently closed on non-200.
+            self.budget.close()
+            return response
         try:
             if remaining is None or not str(remaining).strip().isdigit():
                 raise ValueError("Missing or invalid provider quota")
             self.remaining = int(remaining)
         except (ValueError, TypeError) as exc:
+            if self.host == self.CITO_HOST:
+                self.budget.close()
             raise RequestBudgetExceeded(
                 "Provider remaining-call header unavailable or malformed"
             ) from exc

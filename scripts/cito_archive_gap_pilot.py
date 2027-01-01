@@ -15,8 +15,6 @@ import subprocess
 import sys
 import time
 from urllib.parse import urlencode
-from urllib.request import Request, build_opener, ProxyHandler
-from urllib.error import HTTPError, URLError
 
 from scripts import lta_archive_gap_pilot as common
 
@@ -311,29 +309,29 @@ def reserve(reset,env):
     return True
 
 
-def fetch(key,path,params):
+def fetch(client,path,params):
+    """Only the existing guarded RapidAPI transport may authenticate."""
     if not (path in ("/matches","/matches/stats") or re.fullmatch(r"/matches/(?:atp|wta)_[A-Za-z0-9_]{1,90}/stats",path)):
         raise S("route_not_allowed")
     url="https://"+HOST+path+("?"+urlencode(params) if params else "")
-    opener=build_opener(ProxyHandler({}),common.NoRedirect())
     try:
-        with opener.open(Request(url,headers={"X-RapidAPI-Key":key,"X-RapidAPI-Host":HOST,"Accept":"application/json"}),timeout=20) as res:
-            if res.status!=200 or res.geturl()!=url:
-                raise S("http_unverified")
-            data=res.read(4_000_001)
-            if len(data)>4_000_000:
-                raise S("response_too_large")
-            h={k.lower():res.headers.get_all(k) for k in ("x-ratelimit-requests-limit","x-ratelimit-requests-remaining","x-ratelimit-requests-reset")}
-            if any(not isinstance(v,list) or len(v)!=1 or not v[0].isdigit() for v in h.values()):
-                raise S("quota_headers_unverified")
-            return json.loads(data,object_pairs_hook=common.strict_json),tuple(int(v[0]) for v in h.values())
-    except HTTPError as e:
-        if e.code in (401,403,429):
-            raise S("provider_access_or_limit") from None
-        raise S(f"provider_http_{e.code}") from None
-    except (ValueError,OSError,URLError):
-        raise S("provider_response_unverified") from None
-
+        res=client.get(url)
+        if res.status_code in (401,403,429):
+            raise S("provider_access_or_limit")
+        if res.status_code!=200:
+            raise S(f"provider_http_{res.status_code}")
+        if str(res.url)!=url:
+            raise S("http_unverified")
+        if len(res.content)>4_000_000:
+            raise S("response_too_large")
+        h=[res.headers.get_list("x-ratelimit-requests-"+k) for k in ("limit","remaining","reset")]
+        if any(len(v)!=1 or not v[0].isdigit() for v in h):
+            raise S("quota_headers_unverified")
+        return json.loads(res.content,object_pairs_hook=common.strict_json),tuple(int(v[0]) for v in h)
+    except S:
+        raise
+    except Exception:
+        raise S("guarded_transport_or_response_unverified") from None
 
 
 def bulk_inline(payload):
@@ -394,10 +392,11 @@ def bulk_batch(payload):
     return dict(out)
 
 
-def run(records,*,env=None,request=fetch,reservation=reserve,clock=None,pause=time.sleep):
+def run(records,*,env=None,request=None,reservation=reserve,clock=None,pause=time.sleep):
     env=os.environ if env is None else env
     clock=clock or (lambda:datetime.now(timezone.utc))
     report={"attempts":0,"cohorts":{},"canonical_writes":0,"verified_canonical_new_cells":0}
+    client=None
     try:
         mode,cap,_,_=mode_config(env)
         report["mode"]=mode
@@ -408,7 +407,12 @@ def run(records,*,env=None,request=fetch,reservation=reserve,clock=None,pause=ti
             report["outcome"]="COMPLETE_AGGREGATE_ONLY"
             report["no_eligible_target"]=1
             return report
-        if not reservation(reset,env):
+        if request is None:
+            from tbt.providers.guarded_rapidapi import GuardedRapidApiHttp, CitoReservedWindowBudget
+            budget=CitoReservedWindowBudget(cap,reset,clock,lambda:reservation(reset,env))
+            client=GuardedRapidApiHttp(key,HOST,budget=budget,provider_reserve=0,timeout=20)
+            request=lambda _key,path,params:fetch(client,path,params)
+        elif not reservation(reset,env):
             raise S("private_reservation_unverified")
         def get(path,params):
             nonlocal left
@@ -452,6 +456,9 @@ def run(records,*,env=None,request=fetch,reservation=reserve,clock=None,pause=ti
         report["outcome"],report["reason"]="STOPPED",str(e)
     except Exception:
         report["outcome"],report["reason"]="STOPPED","internal_error"
+    finally:
+        if client is not None:
+            client.close()
     return report
 
 
