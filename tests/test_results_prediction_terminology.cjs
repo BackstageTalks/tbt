@@ -69,7 +69,7 @@ for (const [locale,e] of Object.entries(expected)) {
     const empty=sandbox(locale),full=sandbox(locale,published);
     for(const f of ['renderTTResults','renderHBResults']){
       const zero=empty.calls[f](),nonzero=full.calls[f]();
-      assert.ok(zero.includes(e.settled)); const roi=f==='renderTTResults'?{sk:'1u na každú vyhodnotenú TOP predikciu',cz:'1u na každou vyhodnocenou TOP predikci',en:'1u per settled TOP prediction'}[locale]:e.roi;
+      assert.ok(zero.includes(e.settled)); const roi=f==='renderTTResults'?{sk:'1u na každú vyhodnotenú EXTRA predikciu',cz:'1u na každou vyhodnocenou EXTRA predikci',en:'1u per settled EXTRA prediction'}[locale]:e.roi;
       assert.ok(zero.includes(roi)); assert.ok(nonzero.includes(roi));
       if(f==='renderTTResults')assert.ok(zero.includes(e.tt));
       assert.ok(nonzero.includes(e.partial));assert.ok(nonzero.includes('1/2'));

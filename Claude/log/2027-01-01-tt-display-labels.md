@@ -1,0 +1,1 @@
+TT display text only. TOP becomes EXTRA and LOCKS becomes DAILY. Chrome synthetic before/after 390 and 1440 px, 9 terminology tests and node syntax passed. Custom labels still override defaults. Revert this commit to restore labels.
