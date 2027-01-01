@@ -113,15 +113,55 @@ def parent_info(run, now, head):
     return integer(run.get("id"), "invalid_parent_id")
 
 
-def records(response, key):
-    rows = response.get(key)
+def records(response, key, scope="run"):
+    rows = response.get(key) if isinstance(response, dict) else None
     require(isinstance(rows, list) and type(response.get("total_count")) is int and
-            response["total_count"] == len(rows) <= 100, "incomplete_run_inventory")
+            response["total_count"] == len(rows) <= 100, f"incomplete_{scope}_inventory")
+    require(all(isinstance(row, dict) for row in rows), f"invalid_{scope}_inventory")
     return rows
 
 
+def active_inventory(get, status):
+    """Bounded complete inventory; never accept an incomplete or moving pagination."""
+    require(status in ACTIVE, "invalid_active_status")
+    path = f"actions/runs?status={status}&per_page=100"
+    scope = f"active_{status}"
+
+    def scan(first):
+        total = first.get("total_count") if isinstance(first, dict) else None
+        require(type(total) is int and 0 <= total <= 300,
+                f"incomplete_{scope}_inventory")
+        rows = []
+        ids = set()
+        for page in range(1, max(1, (total + 99) // 100) + 1):
+            response = first if page == 1 else get(f"{path}&page={page}")
+            chunk = response.get("workflow_runs") if isinstance(response, dict) else None
+            require(isinstance(chunk, list) and type(response.get("total_count")) is int
+                    and response["total_count"] == total
+                    and len(chunk) == min(100, max(0, total - (page - 1) * 100)),
+                    f"incomplete_{scope}_inventory")
+            for row in chunk:
+                require(isinstance(row, dict) and type(row.get("id")) is int
+                        and row["id"] > 0 and row["id"] not in ids
+                        and row.get("status") == status
+                        and isinstance(row.get("path"), str) and bool(row["path"]),
+                        f"invalid_{scope}_inventory")
+                ids.add(row["id"])
+                rows.append(row)
+        return rows
+
+    first = scan(get(path))
+    if len(first) > 100:
+        # Page-number pagination can shift under concurrent scheduling. A second
+        # complete bounded scan must agree on identity and writer-relevant path.
+        second = scan(get(path))
+        signature = lambda rows: {(r["id"], r["path"], r["status"]) for r in rows}
+        require(signature(first) == signature(second), f"moving_{scope}_inventory")
+    return first
+
+
 def parent_jobs(response, parent_run, now):
-    jobs = records(response, "jobs")
+    jobs = records(response, "jobs", "parent_jobs")
     auto = [j for j in jobs if j.get("name") == "auto"]
     require(len(auto) == 1 and auto[0].get("conclusion") == "success", "parent_auto_not_success")
     j = auto[0]
@@ -307,7 +347,7 @@ class Gateway:
         # GitHub's created filter accepts an inclusive >= timestamp.
         query = urlencode({"branch":"main","created":">="+start.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                            "event":"workflow_dispatch","per_page":100})
-        return records(self.public_get(f"actions/workflows/{WORKFLOW}/runs?{query}"),"workflow_runs")
+        return records(self.public_get(f"actions/workflows/{WORKFLOW}/runs?{query}"),"workflow_runs","night_parent")
 
     def check_runs(self, now, allowed):
         actual = self.cdb_runs(now)
@@ -319,7 +359,7 @@ class Gateway:
         expected = [f"CDB global writer tag owner={REPO}/actions/runs/{own}/attempts/1"] if lock_owned else []
         require(lock == expected, "canonical_lock_not_expected")
         for status in ACTIVE:
-            rows=records(self.public_get(f"actions/runs?status={status}&per_page=100"),"workflow_runs")
+            rows=active_inventory(self.public_get, status)
             for r in rows:
                 path=str(r.get("path","")).split("@",1)[0].rsplit("/",1)[-1]
                 require(bool(path), "active_workflow_path_missing")
