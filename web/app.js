@@ -12161,7 +12161,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     }).join('')}</div>`;
   }
 
-  function comparatorOfferFixtureId(left,right,tour,surface){
+  function comparatorOfferFixtureId(left,right,tour,surface,bestOf){
     const wanted=[String(left),String(right)].sort().join('|');
     const rows=['daily_picks','prime_picks','top_daily_picks','value_picks','upcoming','board_upcoming']
       .flatMap(key=>Array.isArray(state.feed?.[key])?state.feed[key]:[]);
@@ -12173,7 +12173,11 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       const started=Date.parse(fixture.scheduled_at||row.scheduled_at);
       if(/^[1-9]\d{0,17}$/.test(id)&&pair===wanted&&started>Date.now()&&
           String(fixture.tour||row.tour||'').toLowerCase()===tour&&
-          String(fixture.surface||row.surface||'').toLowerCase().replaceAll(' ','_')===surface)ids.add(id);
+          String(fixture.surface||row.surface||'').toLowerCase().replaceAll(' ','_')===surface){
+        const formats=[fixture.best_of,row.best_of].filter(v=>v!=null);
+        if(!formats.length||formats.some(v=>!['3','5'].includes(String(v))||String(v)!==String(bestOf)))return '';
+        ids.add(id);
+      }
     }
     return ids.size===1?[...ids][0]:'';
   }
@@ -12558,7 +12562,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         const player1_id=s.players[0].player_id,player2_id=s.players[1].player_id;
         const manual=['hard','clay'].includes(s.surface)?s.setting:undefined;
         const surface=manual==='indoor'&&s.surface==='hard'?'indoor_hard':s.surface;
-        const event_id=manual?undefined:comparatorOfferFixtureId(player1_id,player2_id,s.tour,s.surface);
+        const event_id=manual?undefined:comparatorOfferFixtureId(player1_id,player2_id,s.tour,s.surface,s.bestOf);
         s.result=await BlinqAuth.comparatorCompare({player1_id,player2_id,event_id,tour:s.tour,surface,best_of:Number(s.bestOf)||3,
           ...(manual?{setting:manual}:{})});
       }catch(error){

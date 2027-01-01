@@ -33,12 +33,13 @@ def test_match_card(width):
             document.querySelector('#predictionsView').hidden=true;
             const host=document.querySelector('#routePanel'); host.hidden=false;
             const {state,comparatorOfferFixtureId,comparatorResultHtml}=window.cardTest;
-            const row={event_id:'1234',player1:{id:'11'},player2:{id:'22'},tour:'ATP',surface:'hard',
+            const row={best_of:3,event_id:'1234',player1:{id:'11'},player2:{id:'22'},tour:'ATP',surface:'hard',
                        scheduled_at:new Date(Date.now()+3600000).toISOString()};
             state.feed={daily_picks:[row],upcoming:[row]};
-            if(comparatorOfferFixtureId('22','11','atp','hard')!=='1234') throw Error('fixture identity');
+            if(comparatorOfferFixtureId('22','11','atp','hard',3)!=='1234') throw Error('fixture identity');
+            if(comparatorOfferFixtureId('22','11','atp','hard',5)!=='') throw Error('wrong format');
             state.feed.upcoming.push({...row,event_id:'1235'});
-            if(comparatorOfferFixtureId('22','11','atp','hard')!=='') throw Error('ambiguous identity');
+            if(comparatorOfferFixtureId('22','11','atp','hard',3)!=='') throw Error('ambiguous identity');
             window.fixture={tour:'atp',surface:'hard',
                 player1:{player_id:'11',name:'Player One',probability:.67,stats:{
                     recent_results:[{result:'L',surface:'hard'},{result:'W',surface:'clay',

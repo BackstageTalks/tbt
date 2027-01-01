@@ -909,7 +909,7 @@ def comparator_compare(req):
         # Clay does not say whether it is a hall. The card's own checks (players, tour, future start, status) decide.
         try:
             from tbt.services.comparator_card import match_card_context
-            pair = {"surface": surface, "tour": tour, "player1": {"player_id": player1}, "player2": {"player_id": player2}}
+            pair = {"surface": surface, "tour": tour, "best_of": best_of, "player1": {"player_id": player1}, "player2": {"player_id": player2}}
             if match_card_context(pair, feed=authorized_feed(), event_id=fixture_id, now=requested_at)["setting"] == "indoor":
                 hall = {"indoor": True}
         except Exception:
@@ -943,7 +943,7 @@ def comparator_compare(req):
                     runtime_ui, _, _ = load_effective_ui_config()
                     opts["point_analysis"] = _comparator_access(account, runtime_ui, "bracket_analysis")[0]
                 out["match_context"] = match_card_context(
-                    result, feed=authorized, event_id=fixture_id, now=requested_at, **opts,
+                    {**result, "best_of": best_of}, feed=authorized, event_id=fixture_id, now=requested_at, **opts,
                 )
                 out = apply_issued_probabilities(out, out["match_context"])
             except Exception:

@@ -51,6 +51,11 @@ def match_card_context(result, *, feed=None, event_id="", now, point_analysis=Fa
                 continue
             if sides != pair or not start or start <= now or tour != result["tour"] or surface != result["surface"]:
                 continue
+            formats = [str(source["best_of"]) for source in (fixture, row)
+                       if source.get("best_of") is not None]
+            if not formats or any(value not in ("3", "5") or value != str(result.get("best_of"))
+                                  for value in formats):
+                return context
             venue_key = court_speed_venue_key(tour, fixture.get("tournament") or row.get("tournament"), surface)
             indoor = fixture.get("indoor")
             witnesses.add((start, venue_key, indoor if type(indoor) is bool else None))

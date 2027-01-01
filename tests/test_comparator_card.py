@@ -9,12 +9,12 @@ NOW = datetime(2026, 11, 27, tzinfo=timezone.utc)
 
 
 def test_fixture_context_only_exposes_exact_future_authorized_predictions():
-    result = {"player1": {"player_id": "11"}, "player2": {"player_id": "22"},
+    result = {"best_of": 3, "player1": {"player_id": "11"}, "player2": {"player_id": "22"},
               "tour": "atp", "surface": "hard",
               "_court_speed_display": {"as_of": NOW.isoformat(), "venues": {
                   "atp|fixture open|hard": {"value": 104.2, "matches": 7, "scope": "venue_history"}
               }}}
-    row = {"event_id": "1", "player1": {"id": "22"}, "player2": {"id": "11"},
+    row = {"best_of": 3, "event_id": "1", "player1": {"id": "22"}, "player2": {"id": "11"},
            "tour": "ATP", "surface": "hard", "indoor": False, "tournament": "Fixture Open",
            "scheduled_at": (NOW + timedelta(hours=1)).isoformat(),
            "issued_at": NOW.isoformat(), "publication_status": "published", "selection_id": "11",
@@ -53,7 +53,7 @@ def test_offer_visibility_is_rechecked_per_caller_on_shared_pair_cache(monkeypat
     import function_app as api
 
     now = datetime.now(timezone.utc)
-    row = {"event_id": "123", "player1": {"id": "11"}, "player2": {"id": "22"},
+    row = {"best_of": 3, "event_id": "123", "player1": {"id": "11"}, "player2": {"id": "22"},
            "surface": "hard", "tour": "ATP",
            "scheduled_at": (now + timedelta(hours=2)).isoformat(),
            "issued_at": (now - timedelta(minutes=2)).isoformat(), "publication_status": "published",
@@ -94,7 +94,7 @@ def test_twenty_issued_matches_match_authorized_offer_on_cold_and_warm_requests(
         selection = i % 2
         for j, player in enumerate(players):
             player["probability"] = model if j == selection else 1-model
-        rows.append({"event_id": str(1000+i), "player1": players[0], "player2": players[1],
+        rows.append({"best_of": 3, "event_id": str(1000+i), "player1": players[0], "player2": players[1],
                      "tour": "ATP", "surface": "hard", "scheduled_at": (now+timedelta(days=1)).isoformat(),
                      "issued_at": (now-timedelta(hours=1)).isoformat(), "publication_status": "published",
                      "betting": {"market": "match_winner", "selection_id": players[selection]["id"],
@@ -121,11 +121,23 @@ def test_twenty_issued_matches_match_authorized_offer_on_cold_and_warm_requests(
             assert result["player1"]["probability"] == row["player2"]["probability"]
             assert result["player2"]["probability"] == row["player1"]["probability"]
 
+        other = SimpleNamespace(params={}, get_json=lambda: {**req.get_json(), "best_of": 5})
+        for cache in ("miss", "hit"):
+            simulated = api.comparator_compare(other)
+            assert simulated["cache"] == cache
+            assert simulated["player1"]["probability"] == .5
+            assert simulated["match_context"]["odds"] is None
+            assert simulated["match_context"]["selection_id"] is None
+        row["best_of"] = 5
+        assert api.comparator_compare(req)["player1"]["probability"] == .5
+        assert api.comparator_compare(other)["player1"]["probability"] == row["player2"]["probability"]
+        row["best_of"] = 3
+
 
 def test_clay_hall_comes_from_the_authorized_fixture_and_has_its_own_cache(monkeypatch):
     from types import SimpleNamespace
     import function_app as api
-    row = {"event_id": "123", "player1": {"id": "11"}, "player2": {"id": "22"}, "tour": "ATP", "surface": "clay", "indoor": True,
+    row = {"best_of": 3, "event_id": "123", "player1": {"id": "11"}, "player2": {"id": "22"}, "tour": "ATP", "surface": "clay", "indoor": True,
            "scheduled_at": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()}
     calls, said = [], []
     monkeypatch.setattr(api, "_comparator_user", lambda *args: ({}, None))
@@ -150,6 +162,10 @@ def test_clay_hall_comes_from_the_authorized_fixture_and_has_its_own_cache(monke
     assert calls == [True, None, None]
     assert said == ["indoor", "indoor", None, None]
     good = dict(row)
+    for fmt in (5, None, "invalid"):
+        row["best_of"] = fmt
+        assert ask("123") == "hit" and said[-1] is None
+    row.update(good)
     past = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
     for change in ({"indoor": None}, {"scheduled_at": past}, {"status": "finished"}, {"tour": "WTA"}, {"surface": "hard"}):
         row.clear()
