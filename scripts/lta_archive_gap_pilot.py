@@ -465,8 +465,23 @@ def guard(env):
     return key
 
 
-def dispatch_witness(payload, env, now):
+def never_started(row, jobs):
+    """Only a first-attempt run whose sole job was skipped before any step."""
+    rows=obj(jobs).get("jobs")
+    if (row.get("status")!="completed" or row.get("conclusion")!="skipped"
+            or type(row.get("run_attempt")) is not int or row["run_attempt"]!=1
+            or type(obj(jobs).get("total_count")) is not int or jobs["total_count"]!=1
+            or not isinstance(rows,list) or len(rows)!=1 or not isinstance(rows[0],dict)):
+        return False
+    job=rows[0]
+    return (job.get("run_id")==row.get("id") and job.get("status")=="completed"
+            and job.get("conclusion")=="skipped" and job.get("steps")==[]
+            and "runner_id" in job and job["runner_id"] in (None,0))
+
+
+def dispatch_witness(payload, env, now, jobs_for=None):
     """Read-only one-dispatch/month proof, including failed/cancelled runs.
+    Only earlier runs proven never to have started a step are disregarded.
     Current run must be visible, exact, and earliest numbered this month.
     GH workflow serialization keeps later queued runs from racing.
     """
@@ -495,8 +510,12 @@ def dispatch_witness(payload, env, now):
     if (len(current)!=1 or current[0].get("head_sha")!=env.get("GITHUB_SHA")
             or current[0].get("head_branch")!="main"):
         raise Stop("current_dispatch_unverified")
-    if any(r["run_number"]<current[0]["run_number"] for r in verified):
-        raise Stop("earlier_month_dispatch_consumed_scope")
+    for earlier in verified:
+        if earlier["run_number"]>=current[0]["run_number"]:
+            continue
+        if (earlier.get("conclusion")!="skipped" or jobs_for is None
+                or not never_started(earlier,jobs_for(earlier["id"]))):
+            raise Stop("earlier_month_dispatch_consumed_scope")
     return month
 
 
@@ -507,7 +526,13 @@ def verify_dispatch_main():
         query=["gh","api","-X","GET",path,"-f","event=workflow_dispatch",
                "-f","created=>="+now.strftime("%Y-%m")+"-01T00:00:00Z","-f","per_page=100"]
         raw=subprocess.run(query, capture_output=True, check=True, timeout=30, text=True).stdout
-        m=dispatch_witness(json.loads(raw,object_pairs_hook=strict_json),os.environ,now)
+        def jobs_for(runid):
+            jobs=subprocess.run(["gh","api","-X","GET",
+                                 f"repos/BackstageTalks/tbt/actions/runs/{runid}/jobs",
+                                 "-f","filter=all","-f","per_page=100"],
+                                capture_output=True, check=True, timeout=30, text=True).stdout
+            return json.loads(jobs,object_pairs_hook=strict_json)
+        m=dispatch_witness(json.loads(raw,object_pairs_hook=strict_json),os.environ,now,jobs_for)
         # GitHub Actions step output only; no account or canonical data.
         with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as f:
             f.write("month="+m+"\n")

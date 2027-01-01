@@ -78,6 +78,25 @@ class Pilot(unittest.TestCase):
             p.dispatch_witness({"total_count":2,"workflow_runs":[a,later]},env(GITHUB_RUN_ID="11"),NOW)
         with self.assertRaises(p.Stop):
             p.dispatch_witness({"total_count":2,"workflow_runs":[a]},e,NOW)
+    def test_only_never_started_skip_is_disregarded(self):
+        cur={"id":11,"run_number":5,"event":"workflow_dispatch","created_at":NOW.isoformat(),
+             "head_sha":"a"*40,"head_branch":"main"}
+        old=dict(cur,id=10,run_number=4,status="completed",conclusion="skipped",run_attempt=1)
+        job={"run_id":10,"status":"completed","conclusion":"skipped","steps":[],"runner_id":None}
+        e=env(GITHUB_RUN_ID="11")
+        def check(row,jobs):
+            return p.dispatch_witness({"total_count":2,"workflow_runs":[row,cur]},e,NOW,lambda _:jobs)
+        good={"total_count":1,"jobs":[job]}
+        self.assertEqual(check(old,good),"2026-12")
+        for change in ({"conclusion":"failure"},{"conclusion":"cancelled"},{"conclusion":None,"status":"in_progress"},
+                       {"run_attempt":2},{"run_attempt":None}):
+            with self.subTest(change=change), self.assertRaises(p.Stop): check(dict(old,**change),good)
+        no_runner={k:v for k,v in job.items() if k!="runner_id"}
+        for bad in ({}, {"total_count":0,"jobs":[]}, {"total_count":2,"jobs":[job]}, {"total_count":2,"jobs":[job,job]},
+                    {"total_count":1,"jobs":[no_runner]},
+                    *({"total_count":1,"jobs":[dict(job,**c)]} for c in
+                      ({"steps":[{"name":"x"}]},{"steps":None},{"runner_id":7},{"conclusion":"cancelled"},{"run_id":9}))):
+            with self.subTest(bad=bad), self.assertRaises(p.Stop): check(old,bad)
     def test_dispatch_step_output(self):
         class Fixed(datetime):
             @classmethod
