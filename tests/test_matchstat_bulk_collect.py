@@ -356,6 +356,16 @@ def test_finished_season_closes_only_after_its_end(tmp_path):
     assert state["players"] == {"wta:11:2026": "2026-12-20", "wta:33:2026": "2027-01-20"}
 
 
+def test_unanswered_request_never_closes_a_player(tmp_path):
+    raw, out, hist, past = _season_inputs(tmp_path)
+    state = {}
+    for today, reply, asked in (("2027-01-02", R(404, {}), 1), ("2027-01-10", None, 0),
+                                ("2027-01-20", R(200, past), 1), ("2027-03-01", None, 0)):
+        c = m.Client("k", 10, 1, http=H([reply] if reply else []), sleep=lambda s: None)
+        assert m.run_players(c, state, out, 2026, raw, hist, today)["requests"] == asked, today
+    assert state["players"] == {"wta:11:2026": "2027-01-20"} and not state["players_unanswered"]
+
+
 def test_previous_season_gets_nothing_without_calls_or_history(tmp_path):
     raw, out, hist, past = _season_inputs(tmp_path)
     c = m.Client("k", 10, 1, http=H([R(429, {})]), sleep=lambda s: None)

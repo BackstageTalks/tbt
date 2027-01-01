@@ -56,7 +56,8 @@ def main():
     args = parser.parse_args()
     verify_wait(args.root, args.receipt, args.year, args.reader, datetime.now(timezone.utc))
     print(f"WAITING_FIRST_MATCH: {args.year} partition not published yet. "
-          "No provider requests for this step. Recheck on the next scheduled run.")
+          + (f"Collecting the previous season {args.year - 1} instead." if args.reader == "players" else
+             "No provider requests for this step. Recheck on the next scheduled run."))
 
 
 if __name__ == "__main__":

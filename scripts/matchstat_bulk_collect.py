@@ -422,14 +422,15 @@ def run_players(client, state, out_dir, year, raw_dir, history_path, today):
     pool = _player_pool(raw_dir, year)
     miss = _missing_by_name(history_path, keys)
     seen = state.setdefault("players", {})
-    cutoff = (dt.date.fromisoformat(today) - dt.timedelta(days=REFRESH_DAYS)).isoformat()
+    unanswered = state.setdefault("players_unanswered", {})
+    recent = (dt.date.fromisoformat(today) - dt.timedelta(days=REFRESH_DAYS)).isoformat()
     # A finished season does not change any more: one answer from after its end is final.
-    cutoff = min(cutoff, f"{year + 1}-01-01")
+    cutoff = min(recent, f"{year + 1}-01-01")
     finished = today > f"{year}-12-31"
     ranked = []
     for (tour, pid), name in pool.items():
         last = seen.get(f"{tour}:{pid}:{year}", "")
-        if last and last >= cutoff:
+        if last and last >= cutoff or unanswered.get(f"{tour}:{pid}:{year}", "") >= recent:
             continue
         score = max((miss.get((tour, k), 0) for k in keys(name)), default=0)
         if score > 0:
@@ -442,9 +443,11 @@ def run_players(client, state, out_dir, year, raw_dir, history_path, today):
         for _, _, pid, tour in ranked:
             params = dict(PAST_PARAMS, filter=f"GameYear:{year};PlayerGroup:singles")
             payload = client.get("past-matches", f"/{tour}/player/past-matches/{pid}", params)
-            seen[f"{tour}:{pid}:{year}"] = today
-            if payload is None:
+            if payload is None:     # no capture: never final, asked again after two weeks
+                unanswered[f"{tour}:{pid}:{year}"] = today
                 continue
+            seen[f"{tour}:{pid}:{year}"] = today
+            unanswered.pop(f"{tour}:{pid}:{year}", None)
             (out_dir / f"past-{tour}-{pid}-{year}.json").write_text(
                 json.dumps(payload, sort_keys=True), encoding="utf-8")
             report["players"] += 1
