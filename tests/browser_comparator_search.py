@@ -262,6 +262,24 @@ def main():
                     "comparatorHarness.state.comparator.players[1]"
                 ) is None
 
+                # Manual scenarios must not inherit a published fixture's odds.
+                page.evaluate("""() => {
+                    const h=window.comparatorHarness;
+                    Object.assign(h.state.comparator,{tour:'atp',surface:'hard',players:[
+                        {name:'A One',player_id:'11'},{name:'B Two',player_id:'22'}]});
+                    window.BlinqAuth.comparatorCompare=async req=>{window.requested=req;return null};
+                    document.getElementById('routePanel').innerHTML=h.renderComparatorRoute();
+                    h.wireComparator();
+                }""")
+                page.locator("#comparatorSetting").select_option("indoor")
+                page.locator("#comparatorForm button[type=submit]").click()
+                assert page.evaluate("requested.surface==='indoor_hard' && !requested.event_id")
+                page.locator("#comparatorSurface").select_option("clay")
+                assert page.locator("#comparatorSetting").input_value() == ""
+                page.locator("#comparatorSetting").select_option("outdoor")
+                page.locator("#comparatorForm button[type=submit]").click()
+                assert page.evaluate("requested.surface==='clay' && requested.setting==='outdoor' && !requested.event_id")
+
                 # Realistic analysis data, not decorative placeholders.
                 page.evaluate("""() => {
                     const h=window.comparatorHarness;

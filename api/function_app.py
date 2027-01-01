@@ -901,7 +901,10 @@ def comparator_compare(req):
             authorized_once.append(_authorized_feed_payload(req))
         return authorized_once[0]
 
-    hall = {}
+    setting = payload.get("setting") if not fixture_id and surface in {"hard", "indoor_hard", "clay"} else None
+    if setting not in (None, "indoor", "outdoor") or (surface == "indoor_hard" and setting == "outdoor"):
+        return response({"error": "invalid_setting"}, 400)
+    hall = {"indoor": True} if setting == "indoor" and surface != "indoor_hard" else {}
     if surface == "clay" and fixture_id:
         # Clay does not say whether it is a hall. The card's own checks (players, tour, future start, status) decide.
         try:
@@ -945,6 +948,8 @@ def comparator_compare(req):
                 out = apply_issued_probabilities(out, out["match_context"])
             except Exception:
                 logging.exception("Comparator fixture context unavailable")
+        if setting:
+            out["match_context"] = {**(out.get("match_context") or {}), "setting": setting}
         return response({**out, "cache": cache})
 
     try:

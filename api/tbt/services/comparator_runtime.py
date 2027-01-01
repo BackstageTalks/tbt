@@ -294,7 +294,7 @@ def _window(rows) -> dict:
     }
 
 
-def _player_stats(builder: FeatureBuilder, match: MatchRecord, *, first: bool) -> dict:
+def _player_stats(builder: FeatureBuilder, match: MatchRecord, *, first: bool, details=None) -> dict:
     state = builder._state(match, first)
     surface = stats_surface_key(match.surface)
     # Feature state has already replayed only matches before the UTC-day
@@ -360,7 +360,12 @@ def _player_stats(builder: FeatureBuilder, match: MatchRecord, *, first: bool) -
             for row in surface_all[-20:]
         ],
         "recent_results": [
-            {"result": "W" if float(row.won) >= .5 else "L", "surface": stats_surface_key(row.surface)}
+            {
+                "result": "W" if float(row.won) >= .5 else "L",
+                "surface": stats_surface_key(row.surface),
+                "played_at": row.played_at.isoformat(),
+                **(details or {}).get(row.played_at.astimezone(timezone.utc).isoformat(), {}),
+            }
             for row in recent
         ],
         "days_since_last_match": rest,
@@ -435,6 +440,11 @@ def compare_from_artifact(
         raise RuntimeComparatorError("players must be different")
 
     builder = FeatureBuilder.from_state(artifact.get("feature_state"))
+
+    def form_details(pid):
+        players = artifact["feature_state"]["players"]
+        return players.get(builder.player_key(tour, pid), {}).get("form_details", {})
+
     for player_id in (left_id, right_id):
         if builder.player_key(tour, player_id) not in builder.players:
             raise RuntimePlayerNotFound("player has no point-in-time feature state")
@@ -541,7 +551,7 @@ def compare_from_artifact(
             "rank": left.get("rank"),
             "probability": round(p1, 6),
             "fair_odds": round(1.0 / p1, 3),
-            "stats": _player_stats(builder, match, first=True),
+            "stats": _player_stats(builder, match, first=True, details=form_details(left_id)),
         },
         "player2": {
             "player_id": right_id,
@@ -549,7 +559,7 @@ def compare_from_artifact(
             "rank": right.get("rank"),
             "probability": round(p2, 6),
             "fair_odds": round(1.0 / p2, 3),
-            "stats": _player_stats(builder, match, first=False),
+            "stats": _player_stats(builder, match, first=False, details=form_details(right_id)),
         },
         "quality": quality,
         "markets": markets,
