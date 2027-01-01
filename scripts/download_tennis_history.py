@@ -28,7 +28,7 @@ from tbt.tour_scope import match_is_250_plus, match_is_250_plus_or_native_itf, m
 from tbt.services.statistics_enrichment import StatisticsEnricher
 from tbt.services.statistics_enrichment import STATISTICS_SCHEMA_VERSION
 from tbt.services.statistics_gapfill import (
-    canonical_statistics_complete, event_id, identity_quarantined, lacks_model_input, missing_fields,
+    BREAK_POINT_FIELDS, MODEL_INPUT_FIELDS, canonical_statistics_complete, event_id, identity_quarantined, lacks_model_input, missing_fields,
     recent_score_identity_conflict, retry_due,
 )
 from tbt.services.tennisapi_extras_enrichment import needs_extras, enrich_event_extras
@@ -773,6 +773,29 @@ def fallback_extras_scope(plan, run_id, max_requests):
     return match_is_250_plus
 
 
+# Same classified singles scope as the CDB model-input census. Do not spend
+# this owner-initiated block on optional archive-only data, ITF, old seasons,
+# unclassified records, or calendar discovery. Existing identity/retry gates
+# still determine which of these rows may actually be requested.
+def critical_model_target(match):
+    from cdb_coverage_inventory import dimensions
+    if utc_year(match) < 2020 or match_is_itf_like(match):
+        return False
+    if not any((match.stats or {}).get(key) is None
+               for key in MODEL_INPUT_FIELDS if key not in BREAK_POINT_FIELDS):
+        return False
+    tour, tier, discipline, *_ = dimensions({
+        "tour": match.tour, "tournament": match.tournament,
+        "tournament_id": match.tournament_id, "tournament_level": match.tournament_level,
+        "provider_context_json": match.provider_payload,
+    })
+    tiers = {"ATP Grand Slam", "Masters 1000", "ATP 500", "ATP 250",
+             "ATP Tour (historical)", "WTA Grand Slam", "WTA 1000", "WTA 500",
+             "WTA 250", "WTA 125", "WTA International", "WTA Premier",
+             "WTA Premier Mandatory", "WTA Premier 5", "Challenger"}
+    return tour in {"atp", "wta"} and discipline == "singles" and tier in tiers
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--start", default=None, help="Optional oldest date; overrides lookback")
@@ -794,6 +817,14 @@ def main():
     parser.add_argument("--publish", action="store_true", help="Download/publish via gh; use the supplied serialized workflow")
     args = parser.parse_args()
     auto = os.getenv("BLINQ_CDB_FILL_AUTO") == "1"
+    target_model_only = os.getenv("BLINQ_CDB_TARGET_MODEL_ONLY", "false")
+    if target_model_only not in {"true", "false"}:
+        parser.error("Invalid critical-model-only setting")
+    target_model_only = target_model_only == "true"
+    if target_model_only and (not auto or not args.targeted_statistics
+            or args.mode != "statistics" or os.getenv("BLINQ_HISTORY_BACKFILL_NOW") == "true"
+            or os.getenv("NIGHT_FOLLOWUP_CLAIM")):
+        parser.error("Critical model scope requires ordinary auto statistics, not backfill or followup")
     if auto and (not args.targeted_statistics or args.mode != "statistics" or
                  not 1 <= args.max_requests <= 3000 or
                  not os.getenv("BLINQ_SHARED_API_BUDGET_URL") or
@@ -1227,6 +1258,14 @@ def main():
                 historical_high_yield=high_yield_setting == "true",
                 target_tour=args.target_tour, break_points_focus=args.break_points_focus,
                 verified_prior=prior if high_yield_setting == "true" else None)
+            if target_model_only:
+                before_scope = len(statistics_candidates)
+                statistics_candidates = [m for m in statistics_candidates if critical_model_target(m)]
+                statistics_plan["critical_model_only"] = True
+                statistics_plan["critical_model_candidate_rows"] = len(statistics_candidates)
+                statistics_plan["outside_critical_model_scope"] = before_scope - len(statistics_candidates)
+                report["statistics_target_model_only"] = True
+                report["statistics_target_model_candidate_rows"] = len(statistics_candidates)
             normal_statistics, itf_statistics = split_enrichment_priority(statistics_candidates)
             clock = datetime.now(timezone.utc)
             daytime_itf_probe = (
@@ -1275,8 +1314,9 @@ def main():
                     configured=os.getenv("BLINQ_CDB_PRIORITY_YEAR"))
                 # Explicit default-OFF owner coverage lane. No override of an
                 # explicitly older selected year, manual backfill or followup.
-                target_floor = (2020 if os.getenv("BLINQ_CDB_TARGET_REGULAR_FIRST") == "on"
-                                and selected_year is not None and selected_year >= 2020 else None)
+                target_floor = (2020 if target_model_only or (
+                                os.getenv("BLINQ_CDB_TARGET_REGULAR_FIRST") == "on"
+                                and selected_year is not None and selected_year >= 2020) else None)
                 report["statistics_target_regular_floor"] = target_floor
                 paid_statistics = EmptyEventOrder(
                     statistics_candidates, matches, clock,
@@ -1306,7 +1346,7 @@ def main():
             queue_done = False
             # The verified child spends its bounded allowance on statistics only.
             followup = auto and bool(os.getenv("NIGHT_FOLLOWUP_CLAIM"))
-            if followup:
+            if followup or target_model_only:
                 backfill_due = False
             # Ordinary night auto runs use the same bounded, diverse discovery
             # queue as daytime. Keep explicit calendar backfill and its reserve
@@ -1317,6 +1357,8 @@ def main():
             unsafe_statistics_attempt = False
             statistics_queue_termination = "running"
             for match in paid_statistics:
+                if target_model_only and not critical_model_target(match):
+                    raise RuntimeError("Out-of-scope critical model statistics candidate")
                 # Preserve the calendar reserve. Only explicit backfill
                 # transfers before the first deferred probe.
                 if backfill_due and ((empty_events.deferred_asked and not night_statistics_first) or (
@@ -1469,7 +1511,7 @@ def main():
                 # Existing night/manual backfill stays unchanged. A naturally exhausted
                 # zero-gain statistics queue may use one bounded calendar block in the
                 # daytime window too. Its new matches feed the statistics of the next runs.
-                if not followup and not backfill_due and "day" not in phases:
+                if not target_model_only and not followup and not backfill_due and "day" not in phases:
                     from api_hourly_evening import closeout_budget_remaining, day_calendar_limit
                     last = provider._shared_reservation.last_budget or {}
                     if not last and provider.request_count == 0:
