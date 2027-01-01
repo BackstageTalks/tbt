@@ -3963,6 +3963,8 @@
     const settled=!p.excluded&&Array.isArray(p.score)&&p.score.length===2&&Math.max(...p.score)===3&&Math.min(...p.score)>=0&&Math.min(...p.score)<3&&(p.winner||Number.isFinite(p.price)&&p.price>=1.4);
     const won=settled&&p.score[p.side]===3;
     const price=state.ui?.dashboard?.tt_hub?.verified_yield===true?ttYieldPrice(p):p.winner?null:p.price;
+    // Without any price before the start it is void, won or lost alike; the score stays visible.
+    if(settled&&p.winner&&!p.books?.length)return {kind:'void',profit:null};
     return {kind:p.excluded?'void':!settled?'pending':won?'win':'loss',profit:settled&&price!==null?(won?price-1:-1):null};
   }
   function ttOutcomeLabel(kind){
@@ -4155,7 +4157,7 @@
     const units=verified?(outcome.profit===null?'—':(outcome.profit>0?'+':'')+outcome.profit.toFixed(2)+'u')
       :p.winner||outcome.kind==='pending'?'—':outcome.profit===null?'0.00u':(outcome.profit>0?'+':'')+outcome.profit.toFixed(2)+'u';
     const proof=verified&&p.winner&&ttYieldPrice(p)!==null;
-    const price=proof?Number(p.yield_quote.price).toFixed(2)+'<span class="sk-marks">'+ttDot(p.yield_quote.book)+'</span>':ttPrice(p)+ttDots(p);
+    const price=proof?Number(p.yield_quote.price).toFixed(2)+'<span class="sk-marks">'+ttDot(p.yield_quote.book)+'</span>':p.winner&&p.score&&!p.books?.length?'<span class="tt-no-price">'+escapeHtml(lcopy('live odds only','kurz iba live','kurz jen live'))+'</span>':ttPrice(p)+ttDots(p);
     const league=ttLeagueVisual(p);
     return `<tr class="results-card-row result-${outcome.kind}" data-tt-result><td class="result-date">${escapeHtml(fmtResultDate(p.start))}<small>${escapeHtml(fmtTime(p.start))}</small>${p.added===true?'<small class="result-added">'+escapeHtml(addedBadgeText())+'</small>':''}</td><td class="result-category"><span class="result-tag top_daily">${escapeHtml(ttCardLabel(p.winner?'winner':'daily'))}</span></td><td class="result-tournament">${league}</td><td class="result-match"><div class="results-match-player${stateOf(0)}">${who(0)}</div><div class="results-match-sub"><span class="results-vs">vs</span><span class="results-opponent${stateOf(1)}">${who(1)}</span></div></td><td class="result-prediction"><strong>${escapeHtml(p.players[p.side])}</strong></td><td class="result-confidence">${pct(p.probability)}</td><td class="result-odds is-quoted">${price}</td><td class="result-status"><span class="results-outcome-stack"><b class="${cls}">${escapeHtml(label)}</b>${score}</span></td><td class="result-units ${cls}">${units}</td></tr>`;
   }

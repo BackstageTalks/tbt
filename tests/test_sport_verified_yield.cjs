@@ -17,6 +17,14 @@ test('TT only priced settlements enter YIELD, informational quotes do not',()=>{
  assert.equal(f.ttSummary([unpriced]).roi,null);assert.equal(f.ttSummary([unpriced]).avg,null);
  assert.equal(f.sportYieldCaption(m),'Verified odds: 2/4');
 });
+test('TT LOCKS without any bookmaker price count in no statistic, won or lost',()=>{
+ for(const on of [true,false]){
+  const f=sandbox(on),none={...lock,books:[],yield_quote:null},m=f.ttSummary([lock,none,{...none,score:[0,3]}]);
+  assert.equal(m.n,1);assert.equal(m.wins,1);
+  assert.equal(f.ttOutcome(none).kind,'void');assert.equal(f.ttOutcome({...none,score:[0,3]}).kind,'void');
+  assert.equal(f.ttOutcome({...none,score:null}).kind,'pending');assert.equal(f.ttOutcome({...none,excluded:true}).kind,'void');
+ }
+});
 test('TT rejects late, stale, wrong book, extreme and mismatched receipt prices',()=>{
  const f=sandbox();
  for(const q of [{...lock.yield_quote,observed:'2026-12-28T11:00:00Z'},{...lock.yield_quote,observed:'2026-12-28T09:49:59Z'},
