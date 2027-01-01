@@ -740,6 +740,15 @@ def test_no_direct_rapidapi_key_header_outside_canonical_client():
     root = Path(__file__).resolve().parents[1]
     canonical = {root / "api/tbt/providers/rapidapi.py",
                  root / "api/tbt/providers/guarded_rapidapi.py"}
+    # A separate, provider-specific, centrally metered research transport.
+    # Pin its reviewed exact portable bytes, not a general new exemption:
+    # any modification requires a fresh review of its reserve/GET/finish tests.
+    import hashlib
+    allsports = root / "api/tbt/providers/allsports_quota_client.py"
+    assert hashlib.sha256(allsports.read_bytes()).hexdigest() == (
+        "3c28793f1646d519e681f1ecb80cbea6f27938a407df184c93da72456c08777b"
+    ), "AllSports metered transport changed; review its quota boundary"
+    canonical.add(allsports)
     unauthorized = []
     for parent in ("api", "scripts"):
         for path in (root / parent).rglob("*.py"):

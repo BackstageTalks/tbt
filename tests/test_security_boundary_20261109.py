@@ -55,6 +55,8 @@ def test_all_admin_and_internal_routes_retain_early_server_side_guards():
     for route, function in _routes():
         if route.startswith("v1/admin/"):
             guards = {"_admin_user"}
+        elif route == "v1/internal/allsports-quota/{action}":
+            guards = {"_allsports_worker_token_ok"}
         elif route.startswith("v1/internal/"):
             guards = {"_live_worker_token_ok", "_account_worker_token_ok"}
         else:

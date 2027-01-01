@@ -90,7 +90,10 @@ def test_every_route_is_classified_and_guarded_first():
     problems, seen = [], set()
     for route, fn in _routes():
         seen.add(route)
-        if route.startswith("v1/internal/"):
+        if route == "v1/internal/allsports-quota/{action}":
+            # The scoped token is valid exclusively for this quota route.
+            ok = _guard_first(fn, {"_allsports_worker_token_ok"})
+        elif route.startswith("v1/internal/"):
             ok = _guard_first(fn, WORKER_GUARDS)
         elif route.startswith("v1/admin/"):
             ok = _guard_first(fn, ADMIN_GUARDS)
