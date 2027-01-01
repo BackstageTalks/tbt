@@ -156,7 +156,11 @@ def main():
             assert page.locator('[data-tt-result]').count() == 2
             assert page.locator('.result-units').all_inner_texts() == ['—'] * 2
             panel = page.locator('#routePanel').inner_text()
-            assert '1-1-0' in panel and 'ROI' not in panel
+            # The lost pick without any bookmaker price is void; its score stays.
+            assert '1-0-1' in panel and '100.0%' in panel and 'ROI' not in panel
+            unpriced = page.locator('[data-tt-result].result-void')
+            assert unpriced.count() == 1 and 'VOID' in unpriced.inner_text() and '0 : 3' in unpriced.inner_text() and 'kurz iba live' in unpriced.inner_text()
+            assert unpriced.locator('.result-status b').evaluate('n=>getComputedStyle(n).color') == 'rgb(201, 154, 255)'
             shot('results-winner')
             page.locator('#ttCategory').select_option('daily')
             page.locator('#resultsDateRange').click()
