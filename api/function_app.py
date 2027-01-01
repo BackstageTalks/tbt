@@ -2785,9 +2785,24 @@ def live_radar(req):
         logging.exception("Comeback LIVE Radar scan failed");return response({"error":"live_radar_unavailable"},503)
 
 
+def _allsports_worker_token_ok(req):
+    """Dedicated, repo-scoped AllSports credentials; no generic worker fallback."""
+    from tbt.services.allsports_quota_route import enabled, authorized_repo
+    try:
+        if not enabled(os.environ):
+            return False
+        return bool(authorized_repo(os.environ, req.headers.get("Authorization")))
+    except Exception:
+        return False
+
+
 @app.route(route="v1/internal/allsports-quota/{action}", methods=["POST"])
 def internal_allsports_quota(req):
-    # Separate provider-specific service, disabled unless both flags are true.
+    if not _allsports_worker_token_ok(req):
+        out = response({"error":"forbidden"},403)
+        out.headers["Cache-Control"] = "no-store"
+        return out
+    # Re-authentication in the service before interpreting body remains deliberate.
     from tbt.services.allsports_quota_route import http_handler
     return http_handler(req, req.route_params.get("action"), response)
 

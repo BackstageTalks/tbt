@@ -109,6 +109,12 @@ def http_handler(req, action, response):
         out.headers["Cache-Control"] = "no-store"
         return out
     try:
+        authorized_repo(os.environ, req.headers.get("Authorization"))
+    except quota.Denied:
+        out = response({"error": "forbidden"}, 403)
+        out.headers["Cache-Control"] = "no-store"
+        return out
+    try:
         raw = req.get_body()
         if len(raw) > MAX_BODY:
             raise ValueError

@@ -2,6 +2,7 @@
 import io
 import json
 import unittest
+from unittest.mock import patch
 from tbt.providers import allsports_research_quota as q
 from tbt.providers import allsports_quota_client as c
 from tbt.services import allsports_quota_route as route
@@ -146,6 +147,32 @@ class Integration(unittest.TestCase):
             route.migration_candidates(registry, {}, **opts)
         with self.assertRaises(q.Denied):
             route.migration_candidates(registry, {"a":{**proof["a"], "observed_at":1}}, **opts)
+
+    def test_real_route_denies_bad_token_before_body_or_storage(self):
+        import function_app as api
+        class Request:
+            headers = {}
+            route_params = {"action":"reserve"}
+            def get_body(self):
+                raise AssertionError("unauthorized body access")
+        request = Request()
+        config = env()
+        with patch.dict(route.os.environ, config, clear=True):
+            with patch.object(route, "azure_store", side_effect=AssertionError("storage touched")):
+                for headers in ({}, {"Authorization":"Bearer wrong"},
+                                {"Authorization":"Bearer " + TOK["TTBT2"][:20]}):
+                    request.headers = headers
+                    response = api.internal_allsports_quota(request)
+                    self.assertEqual(response.status_code, 403)
+                    self.assertEqual(response.headers["Cache-Control"], "no-store")
+                    direct = route.http_handler(request, "reserve", api.response)
+                    self.assertEqual(direct.status_code, 403)
+                request.headers = {"Authorization":"Bearer " + TOK["TTBT2"]}
+                self.assertTrue(api._allsports_worker_token_ok(request))
+                config[route.TOKENS["HBT2"]] = TOK["TTBT2"]
+                with patch.dict(route.os.environ, config, clear=True):
+                    self.assertFalse(api._allsports_worker_token_ok(request))
+                    self.assertEqual(api.internal_allsports_quota(request).status_code,403)
 
     def test_invalid_repo_path_never_reserves(self):
         wire = Wire()
