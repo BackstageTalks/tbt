@@ -28,7 +28,7 @@ async function showPush(item) {
     body: item.body,
     icon: '/assets/BlinQ-app-icon-192.webp?v=iq-round-1',
     // Android keeps only the shape of the badge: white on transparent, never a filled icon.
-    badge: '/assets/blinq-badge-192.png?v=2',
+    badge: '/assets/blinq-badge-192.png?v=3',
     tag: item.tag,
     renotify: item.type === 'live_watch' || item.type === 'alert',
     data: {url: item.url, type: item.type, items: [item]},
