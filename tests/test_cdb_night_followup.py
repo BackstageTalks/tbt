@@ -196,3 +196,109 @@ def test_planner_requires_verified_receipt_even_on_successful_cutoff():
     collect = workflow.split("id: collect\n", 1)[1].split("- name: Release owned", 1)[0]
     assert collect.rindex("exit 0") < collect.index('cmp "$root/summary.json"') < collect.index('echo "verified=true"')
     assert "steps.collect.outputs.verified == 'true'" in workflow.split("id: continue_plan", 1)[1]
+
+
+def test_active_inventory_bounded_and_stable():
+    import cdb_night_followup as m
+    from unittest import TestCase
+    check = TestCase()
+    status = "in_progress"
+    path = f"actions/runs?status={status}&per_page=100"
+    rows = [{"id": i, "status": status, "path": ".github/workflows/test.yml"}
+            for i in range(1, 202)]
+
+    def responder(entries, override=None):
+        calls = []
+        def get(url):
+            calls.append(url)
+            page = int(url.split("&page=")[-1]) if "&page=" in url else 1
+            reply = {"total_count": len(entries),
+                     "workflow_runs": entries[(page - 1) * 100:page * 100]}
+            return override(reply, page, len(calls)) if override else reply
+        return get, calls
+
+    get, calls = responder(rows)
+    assert m.active_inventory(get, status) == rows
+    assert calls == [path, path + "&page=2", path + "&page=3"] * 2
+    for n in (0, 100):
+        get, calls = responder(rows[:n])
+        assert m.active_inventory(get, status) == rows[:n]
+        assert calls == [path]
+
+    def change_total(reply, page, n):
+        if page == 2:
+            reply["total_count"] += 1
+        return reply
+
+    def missing_row(reply, page, n):
+        if page == 2:
+            reply["workflow_runs"] = reply["workflow_runs"][:-1]
+        return reply
+
+    def repeat_id(reply, page, n):
+        if page == 2:
+            reply["workflow_runs"][0] = rows[0]
+        return reply
+
+    def moving_path(reply, page, n):
+        if n == 4:
+            reply["workflow_runs"][0] = {**rows[0], "path": ".github/workflows/data.yml"}
+        return reply
+
+    def moving_identity(reply, page, n):
+        if n == 4:
+            reply["workflow_runs"][0] = {**rows[0], "id": 999}
+        return reply
+
+    def wrong_status(reply, page, n):
+        reply["workflow_runs"][0] = {**rows[0], "status": "queued"}
+        return reply
+
+    for override, label in ((change_total, "incomplete"), (missing_row, "incomplete"),
+                            (repeat_id, "invalid"), (moving_path, "moving"),
+                            (moving_identity, "moving"), (wrong_status, "invalid")):
+        get, calls = responder(rows, override)
+        with check.assertRaisesRegex(ValueError, f"{label}_active_in_progress_inventory"):
+            m.active_inventory(get, status)
+
+    get, calls = responder(rows, lambda r, p, n: {**r, "total_count": 301})
+    with check.assertRaisesRegex(ValueError, "incomplete_active_in_progress_inventory"):
+        m.active_inventory(get, status)
+    assert calls == [path]
+
+
+def test_inventory_diagnostics_do_not_relax_parent_guards():
+    import cdb_night_followup as m
+    from unittest import TestCase
+    check = TestCase()
+    for key, scope in (("jobs", "parent_jobs"), ("workflow_runs", "night_parent")):
+        with check.assertRaisesRegex(ValueError, f"incomplete_{scope}_inventory"):
+            m.records({"total_count": 101, key: [{}] * 100}, key, scope)
+        with check.assertRaisesRegex(ValueError, f"invalid_{scope}_inventory"):
+            m.records({"total_count": 1, key: [None]}, key, scope)
+    assert m.records({"total_count": 0, "workflow_runs": []},
+                     "workflow_runs", "night_parent") == []
+
+
+def test_active_writer_on_second_page_blocks_gateway(monkeypatch):
+    import cdb_night_followup as m
+    from unittest import TestCase
+    monkeypatch.setattr(m, "read_cdb_writer_lock", lambda *args: [])
+    rows = [{"id": i, "status": "queued", "path": ".github/workflows/test.yml"}
+            for i in range(1, 102)]
+    rows[-1]["path"] = ".github/workflows/cdb-fill.yml"
+
+    class Fake(m.Gateway):
+        def __init__(self):
+            self.private = "synthetic"
+
+        def public_get(self, path):
+            if "status=queued" not in path:
+                return {"total_count": 0, "workflow_runs": []}
+            return {"total_count": len(rows),
+                    "workflow_runs": rows[100:] if "&page=2" in path else rows[:100]}
+
+    with TestCase().assertRaisesRegex(ValueError, "queued_or_active_writer"):
+        Fake().check_writers()
+    rows[-1]["path"] = ".github/workflows/test.yml"
+    Fake().check_writers()
