@@ -437,8 +437,8 @@ def match_events(offer, predictions):
             if key and len({event["book"] for event, _ in rows}) == len(rows)}
 
 
-def price_card(card, linked, now):
-    """Owner rule: a real line at least 1.5 aces from the projection, best Slovak price on that side."""
+def price_card(card, linked, now, *, min_probability=MIN_PROBABILITY, min_cushion=1.5):
+    """Owner rule: a real line 1.5 aces from the projection, or (min_cushion 0) the surest OVER line of TBT_ACES_SK_RULE."""
     from tbt.services.projection_odds import _player_ou_probability, choose_cushion_ace_line
     start, mean = _clock(card.get("scheduled_at")), _number(card.get("projection"))
     slots = [i for i, side in enumerate(("player1", "player2"))
@@ -448,14 +448,32 @@ def price_card(card, linked, now):
         return None, False
     options = [dict(line, event=event) for event, order in linked for line in event.get("lines") or []
                if order[line["player"]] == slots[0]]
-    picked = choose_cushion_ace_line(mean, options)
+    if min_cushion not in (0.0, 1.5):
+        raise ValueError("unsupported Aces cushion")
+    if min_probability not in (0.55, MIN_PROBABILITY):
+        raise ValueError("unsupported Aces probability floor")
+    if min_cushion == 0.0:
+        # OVER only: the model underestimates the aces of the stronger server, so its UNDER
+        # fails (5 sets: 8.5 projected, 15.2 real). Surest line first, best book on that line.
+        eligible = []
+        for option in options:
+            line = _number(option.get("line"))
+            if line is None or line % 1 != .5 or not .5 <= line <= 40.5:
+                continue
+            over = _player_ou_probability(mean, "aces", line)
+            odds = _number(option.get("over"))
+            if odds is not None and 1.5 <= odds <= 100 and odds != 2.0 and over >= min_probability:
+                eligible.append(("over", option, odds))
+        picked = min(eligible, key=lambda item: (item[1]["line"], -item[2])) if eligible else None
+    else:
+        picked = choose_cushion_ace_line(mean, options)
     if picked is None:
         return None, bool(options)
     side, option, odds = picked
     line, event = option["line"], option["event"]
     over = _player_ou_probability(mean, "aces", line)
     probability = over if side == "over" else 1 - over
-    if probability < MIN_PROBABILITY:
+    if probability < min_probability:
         return None, True
     name = card[("player1", "player2")[slots[0]]]["name"]
     label = f"{name} {side.title()} {line:.1f} Aces"
@@ -463,7 +481,7 @@ def price_card(card, linked, now):
     out.update({
         "selection": label, "pick": label, "market_type": "Player Aces Over/Under",
         "projection_label": "Hráč · Aces O/U", "price_contract": "player_total_ou", "ou_side": side,
-        "market_line": line, "ace_cushion": round(abs(mean - line), 2), "selection_rule": "blinq_cushion_v1",
+        "market_line": line, "ace_cushion": round(abs(mean - line), 2), "selection_rule": "blinq_sk_over_v1" if min_cushion == 0.0 else "blinq_cushion_v1",
         "model_probability": round(probability, 4), "expected_value": round(probability * odds - 1, 4),
         "odds": round(odds, 3), "price_status": "priced_projection", "provider_id": PROVIDER_ID,
         "captured_at": event["captured_at"], "odds_source": SOURCE, "odds_bookmaker": BOOKS[event["book"]],
@@ -527,7 +545,7 @@ def price_double_faults(card, linked, now):
     return (max(found, key=lambda row: row["odds"]) if found else None), offered
 
 
-def apply_offer(ace_picks, links, predictions, select, now):
+def apply_offer(ace_picks, links, predictions, select, now, *, ace_min_probability=MIN_PROBABILITY, ace_min_cushion=1.5):
     """Cards on real Slovak lines first, then the untouched rest without the same match and market.
 
     `select(rows)` is the normal model selection, run only for matches the offer prices.
@@ -539,8 +557,10 @@ def apply_offer(ace_picks, links, predictions, select, now):
         return list(ace_picks), stats
     priced = []
     for card in select([row for row in predictions if str(row.get("event_id")) in wanted]):
-        rule = price_double_faults if card.get("market") == "double_faults" else price_card
-        out, offered = rule(card, links[str(card.get("event_id"))], now)
+        if card.get("market") == "double_faults":
+            out, offered = price_double_faults(card, links[str(card.get("event_id"))], now)
+        else:
+            out, offered = price_card(card, links[str(card.get("event_id"))], now, min_probability=ace_min_probability, min_cushion=ace_min_cushion)
         if out:
             priced.append(out)
         elif offered:

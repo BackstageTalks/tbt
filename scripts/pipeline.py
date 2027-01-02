@@ -60,6 +60,7 @@ from tbt.services.ace_selection import select_ace_picks, select_ace_winner_picks
 from tbt.services.ace_market_price import priced_candidates
 from tbt.services.most_aces_pricing import freeze_most_aces_price
 from ace_working_odds import eligible_local_ace_projection, verified_ace_odds, local_player_aces_ou
+import ace_api_price_policy
 from pulse_sk_offer import verified_contract
 from propline_evening_quotes import (
     load_evening_report as load_propline_evening_report,
@@ -1072,7 +1073,11 @@ def _publish_predictions(
     # price or the owner's full-value local fallback in BOTH ledger and feed.
     # Only the surest aces of the day, both settings off by default (Admin → Ponuka → Esá).
     # Aces without a real bookmaker price are not offered; offer_shadow still records them.
-    ace_picks = priced_candidates(ace_picks, aces_limits.published(ledger, "aces", public_offer_day))
+    prior_ace_ids = aces_limits.published(ledger, "aces", public_offer_day)
+    if ace_api_price_policy.enabled():
+        ace_picks, sk_price_audit = ace_api_price_policy.filter_new_aces(ace_picks, prior_ace_ids, now)
+        print(json.dumps({"ace_sk_only_policy": sk_price_audit}), flush=True)
+    ace_picks = priced_candidates(ace_picks, prior_ace_ids)
     ace_winner_picks = priced_candidates(
         ace_winner_picks, aces_limits.published(ledger, "most_aces", public_offer_day))
     ace_picks, aces_kept = aces_limits.apply(ace_picks, "aces", ledger, public_offer_day, now)
@@ -1280,6 +1285,8 @@ def _publish_predictions(
                                                  datetime.now(timezone.utc))}), flush=True)
     except Exception as exc:
         print(json.dumps({"sk_marks": "unavailable:" + type(exc).__name__}), flush=True)
+    if ace_api_price_policy.enabled():
+        ace_api_price_policy.mark_issued_sk_sources(feed)
     # Separate ACCA ledger never enters the singles betting KPI or ordinary
     # publication arrays. All existing data comes from this generation.
     acca_asset = None
@@ -3186,7 +3193,8 @@ def main():
                     lambda rows: select_ace_picks(
                         matches, rows, now=selection_now, per_market_limit=20, total_limit=40, target_count=20,
                         allow_local_aces_fallback=True)[0],
-                    sk_now)
+                    sk_now, ace_min_probability=ace_api_price_policy.minimum_probability(),
+                    ace_min_cushion=ace_api_price_policy.minimum_cushion())
                 ace_winner_picks, sk_report["most_aces"] = price_most_aces(ace_winner_picks, sk_links, sk_now)
             except Exception as exc:
                 sk_report["aces_double_faults"] = {"status": "unavailable:" + type(exc).__name__}
@@ -3295,6 +3303,8 @@ def main():
                     # never replace it with an easier model-made line.
                     continue
                 elif eligible_local_ace_projection(row):
+                    if ace_api_price_policy.enabled() and str(row.get("market") or "").lower() == "aces":
+                        continue
                     local = local_player_aces_ou(row)
                     if local is not None:
                         selected_aces.append(local)

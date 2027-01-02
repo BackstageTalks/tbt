@@ -652,3 +652,27 @@ def test_intraday_match_moved_past_six_stays_in_its_issue_day(monkeypatch, in_co
     # A pick that the morning offer itself carried must stay; only a late joiner is refused.
     assert [r["event_id"] for r in merged["top_daily_picks"]] == (["a", "m"] if in_confirmed_offer else ["a"])
     assert report["moved_from_another_day"] == ({} if in_confirmed_offer else {"top_daily_picks": 2})
+
+
+def test_intraday_new_sk_ace_appends_before_cutoff_and_not_after(monkeypatch):
+    monkeypatch.setenv("TBT_INTRADAY_APPEND", "true")
+    monkeypatch.setenv("TBT_INTRADAY_CUTOFF_MIN", "30")
+    now, issued_top, _, prior, ledger = _intraday_case()
+    def aces(event, when):
+        row=winner_row(event, when, selection="Alpha Over 4.5 Aces", odds=1.8, day="2026-11-17")
+        row.update(market="aces", selection_id=row["player1"]["id"],price_contract="player_total_ou",
+                   market_line=4.5,ou_side="over",price_status="priced_projection", provider_id=5,
+                   odds_source="pulse_sk",odds_bookmaker="Tipsport",odds_contract_version="ace_df_real_api_v1",
+                   captured_at=now.isoformat(),odds_scheduled_at=when,
+                   odds_provider_event_id="event-"+event,odds_market_id="market-"+event)
+        row["betting"].update(market="aces",selection_id=row["selection_id"])
+        return row
+    late=aces("late-ace", "2026-11-17T18:00:00+00:00")
+    too_soon=aces("soon-ace", "2026-11-17T08:20:00+00:00")
+    current={"top_daily_picks":[issued_top],"ace_picks":[late,too_soon]}
+    merged, report=carry_forward_betting_day_market_rows(current,[prior],ledger,now=now)
+    assert [row["event_id"] for row in merged["ace_picks"]] == ["late-ace"]
+    assert merged["ace_picks"][0]["publication_source"] == "intraday"
+    assert merged["ace_picks"][0]["odds"] == 1.8
+    assert report["intraday_new"]["ace_picks"] == 1
+    assert validate_no_late_telegram_offer_rows(merged,ledger,now=now)["locked"]
