@@ -3159,12 +3159,10 @@ def main():
         # Fortuna fills only exact unpriced, unissued player O/U contracts
         # left after the primary and PropLine readers. No live provider calls
         # in the model process and no change to model selection or old offers.
-        ace_api_only = ace_api_price_policy.enabled()
-        if args.morning_refresh and ace_api_only:
-            fortuna_attachment_report = {"source_status": "ace_api_confirmation_only"}
-        elif args.morning_refresh and not ace_picks:
+        ace_api_priority = ace_api_price_policy.enabled()
+        if args.morning_refresh and not ace_picks:
             fortuna_attachment_report = {"source_status": "not_checked_no_candidates"}
-        if args.morning_refresh and ace_picks and not ace_api_only:
+        if args.morning_refresh and ace_picks:
             try:
                 observed_at = datetime.now(timezone.utc)
                 fortuna_day = selection_now.astimezone(PROPLINE_TZ).date().isoformat()
@@ -3195,7 +3193,8 @@ def main():
                     lambda rows: select_ace_picks(
                         matches, rows, now=selection_now, per_market_limit=20, total_limit=40, target_count=20,
                         allow_local_aces_fallback=True)[0],
-                    sk_now, confirmation_only=ace_api_only)
+                    datetime.now(timezone.utc) if ace_api_priority else sk_now,
+                    api_priority=ace_api_priority)
                 ace_winner_picks, sk_report["most_aces"] = price_most_aces(ace_winner_picks, sk_links, sk_now)
             except Exception as exc:
                 sk_report["aces_double_faults"] = {"status": "unavailable:" + type(exc).__name__}
@@ -3304,7 +3303,7 @@ def main():
                     # never replace it with an easier model-made line.
                     continue
                 elif eligible_local_ace_projection(row):
-                    if ace_api_only and str(row.get("market") or "").lower() == "aces":
+                    if ace_api_priority and str(row.get("market") or "").lower() == "aces":
                         continue
                     local = local_player_aces_ou(row)
                     if local is not None:
