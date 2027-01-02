@@ -3303,7 +3303,9 @@ def main():
                     # A real bookmaker line existed and did not qualify:
                     # never replace it with an easier model-made line.
                     continue
-                elif not (ace_api_only and str(row.get("market") or "").lower() == "aces") and eligible_local_ace_projection(row):
+                elif eligible_local_ace_projection(row):
+                    if ace_api_only and str(row.get("market") or "").lower() == "aces":
+                        continue
                     local = local_player_aces_ou(row)
                     if local is not None:
                         selected_aces.append(local)
