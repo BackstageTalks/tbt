@@ -8,6 +8,7 @@ from datetime import datetime
 import os
 
 from ace_working_odds import verified_ace_odds
+from tbt.services.projection_odds import _is_dfs_book
 
 
 def enabled(env=None):
@@ -29,6 +30,7 @@ def _stamp(raw):
 
 def _valid_api_quote(row, now):
     if (str(row.get("odds_source") or "").lower() not in ("rapidapi", "propline")
+            or _is_dfs_book(row.get("odds_bookmaker"))
             or row.get("price_contract") != "player_total_ou"
             or verified_ace_odds(row) is None):
         return False
