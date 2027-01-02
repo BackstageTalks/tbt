@@ -12594,3 +12594,23 @@ body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium .hub-tourn
 /* The fallback artwork carries a 24/512 transparent margin; trim it at the tile's rounded edge. */
 body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium .hub-tournament-logo:is(.logo-failed,.hub-tournament-badge) {overflow:hidden!important}
 body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium .hub-tournament-logo:is(.logo-failed,.hub-tournament-badge) .hub-logo-code.single>img.hub-type-logo {transform:scale(1.104)!important}
+
+/* MODEL column of the whole offer: percentage and bar as in every other row, the projection in
+   one small line under it. Side by side the two collided in a narrow column. */
+body#blinqPremium#blinqPremium#blinqPremium #dailyHub[data-tab="see_all"] .hub-seeall-model .hub-seeall-confidence>i {display:none!important}
+@media(min-width:901px) {
+  body#blinqPremium#blinqPremium#blinqPremium #dailyHub[data-tab="see_all"] .hub-seeall-model-cell {min-width:0!important}
+  body#blinqPremium#blinqPremium#blinqPremium #dailyHub[data-tab="see_all"] .hub-seeall-model {display:flex!important;flex-direction:column-reverse!important;align-items:flex-start!important;justify-content:center!important;gap:6px!important}
+  body#blinqPremium#blinqPremium#blinqPremium #dailyHub[data-tab="see_all"] .hub-seeall-model .hub-seeall-confidence {align-items:flex-start!important;gap:5px!important;min-width:0!important}
+  body#blinqPremium#blinqPremium#blinqPremium #dailyHub[data-tab="see_all"] .hub-seeall-model .hub-seeall-confidence strong {font-size:13px!important;font-weight:800!important}
+  body#blinqPremium#blinqPremium#blinqPremium #dailyHub[data-tab="see_all"] .hub-seeall-model .hub-seeall-confidence>i {display:block!important;width:66px!important;height:3px!important;border-radius:99px!important;overflow:hidden!important;background:rgba(255,255,255,.09)!important}
+  body#blinqPremium#blinqPremium#blinqPremium #dailyHub[data-tab="see_all"] .hub-seeall-model .hub-seeall-confidence>i>b {display:block!important;height:100%!important;border-radius:inherit!important;background:#55efad!important}
+  body#blinqPremium#blinqPremium#blinqPremium #dailyHub[data-tab="see_all"] .hub-seeall-model .hub-number-stack {display:inline-flex!important;flex-flow:row wrap!important;align-items:baseline!important;justify-content:flex-start!important;gap:1px 5px!important;max-width:100%!important}
+  body#blinqPremium#blinqPremium#blinqPremium #dailyHub[data-tab="see_all"] .hub-seeall-model .hub-number-stack strong {font-size:10.5px!important;line-height:1.2!important;font-variant-numeric:tabular-nums!important}
+  body#blinqPremium#blinqPremium#blinqPremium #dailyHub[data-tab="see_all"] .hub-seeall-model .hub-number-stack small {order:-1!important;margin:0!important;font-size:8.5px!important;line-height:1.2!important;letter-spacing:.03em!important}
+}
+
+/* Small close button in the corner of the upgrade hint. */
+body#blinqPremium #accessHint.access-hint {padding-right:40px}
+body#blinqPremium #accessHint .access-hint-close {position:absolute;top:2px;right:2px;display:grid;place-items:center;width:34px;height:34px;min-height:0;margin:0;padding:0;border:0;border-radius:9px;background:transparent;color:#8fa79b;font-size:18px;font-weight:400;line-height:1}
+body#blinqPremium #accessHint .access-hint-close:is(:hover,:focus-visible) {background:rgba(121,242,177,.12);color:#f0faf6}
