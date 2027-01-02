@@ -325,11 +325,9 @@ def prepared_offer_fresh(payload, day, generated_at, *, now=None,
 def visible_feed(payload, now=None):
     """Serve future discovery and today's public 06:00-to-06:00 offer.
 
-    The internal betting-day interval remains [06:00, next 06:00), with the
-    ending 06:00 excluded. Public TOP/ACCA/VALUE/other daily tabs additionally
-    show only fixtures dated on the *opening calendar day* in Bratislava.
-    After-midnight fixtures in the internal interval stay in the raw snapshot
-    but are not displayed as tomorrow's matches on today's page.
+    Every daily tab shows the whole betting day [06:00, next 06:00) in
+    Bratislava, like selection and results. After-midnight fixtures belong to
+    the day that opened before them; at 06:00 they have already started.
     """
     if not isinstance(payload, dict):
         raise ValueError("Invalid serving feed root")
@@ -361,14 +359,8 @@ def visible_feed(payload, now=None):
             future.append(row)
     result["upcoming"] = future
 
-    # Internal settlement/publication remains 06:00 -> next-day 05:59:59.
-    # The public TODAY board must not show rows dated tomorrow, even when the
-    # internal betting-day window includes them (e.g. 19 Oct 04:30 and 05:00
-    # before the 19 Oct 06:00 rollover). Use actual scheduled_at, not a
-    # potentially wrong explicit betting_day, to enforce BOTH conditions.
+    # Use actual scheduled_at, not a potentially wrong explicit betting_day.
     # This is presentation filtering only; retain raw history unchanged.
-    local_zone = ZoneInfo("Europe/Bratislava")
-
     def scheduled_for_public_offer_day(row):
         if not isinstance(row, dict):
             return False
@@ -377,8 +369,7 @@ def visible_feed(payload, now=None):
             scheduled = _parse_utc_timestamp(raw, "scheduled_at")
         except ValueError:
             return False
-        local_date = scheduled.astimezone(local_zone).date().isoformat()
-        return local_date == day and _betting_day_key(scheduled) == day
+        return _betting_day_key(scheduled) == day
 
     for key in ("top_daily_picks", "prime_picks", "value_picks", "doubles_picks", "ace_picks", "sg_picks"):
         rows = payload.get(key, [])

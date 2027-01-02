@@ -1404,15 +1404,18 @@ def _local_offer_start(row: dict[str, Any]) -> datetime | None:
 
 
 def _belongs_to_public_offer_day(row: dict[str, Any], day: str) -> bool:
-    """Match visible_feed's Bratislava calendar day and 06:00 opening boundary.
+    """Betting day of visible_feed: 06:00 to the next 06:00 in Bratislava.
 
-    Filter before section limits: tomorrow's highly ranked candidates must not
-    consume today's TOP slots. Invalid/naive timestamps fail closed.
+    Night matches (Australia, America) belong to the day that opened before them.
+    Filter before section limits: the next day's candidates must not consume
+    today's TOP slots. Invalid/naive timestamps fail closed.
     """
     local = _local_offer_start(row)
-    if local is None:
-        return False
-    return local.date().isoformat() == day and local.hour >= 6
+    return local is not None and _offer_day(local) == day
+
+
+def _offer_day(local: datetime) -> str:
+    return (local.date() - timedelta(days=local.hour < 6)).isoformat()
 
 
 def winner_input_audit(rows, day):
@@ -1426,10 +1429,8 @@ def winner_input_audit(rows, day):
             key = "doubles"
         elif day is not None and (start := _local_offer_start(row)) is None:
             key = "invalid_start"
-        elif day is not None and start.date().isoformat() != day:
-            key = "other_date"
-        elif day is not None and start.hour < 6:
-            key = "before_open"
+        elif day is not None and _offer_day(start) != day:
+            key = "before_open" if start.date().isoformat() == day else "other_date"
         else:
             bet = row.get("betting")
             priced = isinstance(bet, dict) and bet.get("market") == "match_winner" and bet.get("odds")

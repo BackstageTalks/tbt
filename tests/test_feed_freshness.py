@@ -54,9 +54,8 @@ PUBLIC_TABS = ("top_daily_picks", "prime_picks", "value_picks",
                "doubles_picks", "ace_picks", "sg_picks")
 
 
-def test_public_tabs_exclude_tomorrows_0430_and_0500_matches():
-    # Screenshot reproduction: 18 Oct 10:00 CEST. Internal day ends at
-    # 19 Oct 06:00, but the public board shows 18 Oct fixtures only.
+def test_public_tabs_show_the_whole_betting_day_with_night_matches():
+    # 18 Oct 10:00 CEST. The betting day and the board both end at 19 Oct 06:00.
     now = datetime.fromisoformat("2026-10-18T08:00:00+00:00")
     rows = [
         {"event_id": "today-start-0600", "scheduled_at": "2026-10-18T04:00:00Z"},
@@ -81,7 +80,8 @@ def test_public_tabs_exclude_tomorrows_0430_and_0500_matches():
     visible = visible_feed(payload, now=now)
     for tab in PUBLIC_TABS:
         assert [row["event_id"] for row in visible[tab]] == [
-            "today-start-0600", "today-afternoon", "today-last-second"
+            "today-start-0600", "today-afternoon", "today-last-second", "tomorrow-midnight",
+            "tomorrow-osaka-0430", "tomorrow-guangzhou-0500", "tomorrow-0559"
         ], tab
         assert len(payload[tab]) == len(rows), "Raw published offer must not be mutated."
     assert visible["daily_offer_day"] == "2026-10-18"
@@ -89,8 +89,7 @@ def test_public_tabs_exclude_tomorrows_0430_and_0500_matches():
 
 
 def test_public_day_rolls_at_exact_0600_local_not_midnight():
-    # Internal day 18 Oct continues until 19 Oct 05:59:59, but tomorrow's
-    # 05:59 fixture is not rendered on today's public board.
+    # Day 18 Oct continues until 19 Oct 05:59:59, for the board as well.
     rows = [
         {"event_id": "old-day-evening", "scheduled_at": "2026-10-18T21:59:59Z"},
         {"event_id": "next-date-before-six", "scheduled_at": "2026-10-19T03:59:59Z"},
@@ -101,15 +100,15 @@ def test_public_day_rolls_at_exact_0600_local_not_midnight():
     before_midnight = visible_feed(payload, now=datetime.fromisoformat("2026-10-18T21:59:59+00:00"))
     before_six = visible_feed(payload, now=datetime.fromisoformat("2026-10-19T03:59:59+00:00"))
     at_six = visible_feed(payload, now=datetime.fromisoformat("2026-10-19T04:00:00+00:00"))
-    assert [row["event_id"] for row in before_midnight["top_daily_picks"]] == ["old-day-evening"]
-    assert [row["event_id"] for row in before_six["top_daily_picks"]] == ["old-day-evening"]
+    assert [row["event_id"] for row in before_midnight["top_daily_picks"]] == ["old-day-evening", "next-date-before-six"]
+    assert [row["event_id"] for row in before_six["top_daily_picks"]] == ["old-day-evening", "next-date-before-six"]
     assert [row["event_id"] for row in at_six["top_daily_picks"]] == ["new-day-exact-six"]
     assert before_six["daily_offer_day"] == "2026-10-18"
     assert at_six["daily_offer_day"] == "2026-10-19"
 
 
 def test_discovery_and_results_are_not_purged_by_public_board_filter():
-    tomorrow = {"event_id": "discovery", "scheduled_at": "2026-10-19T03:00:00Z"}
+    tomorrow = {"event_id": "discovery", "scheduled_at": "2026-10-19T04:00:00Z"}
     result = {"event_id": "historical", "result": {"winner_id": "p1"}}
     payload = {
         "upcoming": [tomorrow], "results": [result],
