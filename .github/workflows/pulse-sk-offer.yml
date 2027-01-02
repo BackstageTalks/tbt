@@ -1,7 +1,7 @@
 name: BlinQ slovenské hranice na esá (PulseScore)
 # External cron owns the time, in Bratislava time: 04:50 book=all before the morning model, and every hour 08:05-22:05
 # book=hourly: one page of each bookmaker in its window, then the offer refresh.
-# One key per bookmaker, 500 calls a month each: PULSE_TS Tipsport, PULSE_K Fortuna, PULSE_L Niké. No CDB, no publication here.
+# One key per bookmaker, 500 calls a month each: PULSE Tipsport, PULSE_K Fortuna, PULSE_L Niké. No CDB, no publication here.
 on:
   workflow_dispatch:
     inputs:
@@ -31,7 +31,7 @@ jobs:
           BLINQ_PULSE_FREE_KEYS: ${{ vars.BLINQ_PULSE_FREE_KEYS == 'false' && 'false' || 'true' }}
           PULSE_TENNIS_BOOK: ${{ inputs.book }}
           PULSE_TENNIS_BOOKS: ${{ vars.PULSE_TENNIS_BOOKS }}
-          PULSE_TENNIS_TIPSPORT: ${{ secrets.PULSE_TS || secrets.TS }}
+          PULSE_TENNIS_TIPSPORT: ${{ secrets.PULSE }}
           PULSE_TENNIS_FORTUNA: ${{ secrets.PULSE_K }}
           PULSE_TENNIS_NIKE: ${{ secrets.PULSE_L }}
           PULSE_PRO: ${{ secrets.PULSE_PRO }}
