@@ -12667,6 +12667,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const d=accessHintDetails(planId,sectionLabel);accessHintTarget=target;accessHintPinnedByClick=pinned;
     if(title)title.textContent=d.title;if(text){text.textContent=d.text;text.hidden=!d.text;}
     if(button){button.textContent=`Upgrade na ${d.levelName}`;button.dataset.upgradePlan=planId;button.dataset.upgradeSection=sectionLabel||d.levelName;}
+    $('accessHintClose')?.setAttribute('aria-label',lcopy('Close','Zavrieť','Zavřít'));
     hint.hidden=false;positionAccessHint(target);
     // Keep the original click timeout if another focus/hover event follows.
     if(autoHide){clearTimeout(accessHintTimer);accessHintTimer=setTimeout(()=>hideAccessHint(),4300);}
@@ -13403,6 +13404,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     document.addEventListener('pointerout',e=>{if(accessHintPinnedByClick)return;const target=accessHintTrigger(e.target);if(!target)return;const next=e.relatedTarget;const hint=$('accessHint');if(next instanceof Node&&(target.contains(next)||hint?.contains(next)))return;clearTimeout(accessHintHoverTimer);hideAccessHint(240);});
     const accessHintNode=$('accessHint');
     if(accessHintNode){
+      $('accessHintClose')?.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();hideAccessHint();});
       accessHintNode.addEventListener('focusin',()=>{clearTimeout(accessHintTimer);clearTimeout(accessHintHoverTimer);});
       accessHintNode.addEventListener('pointerenter',()=>{clearTimeout(accessHintTimer);clearTimeout(accessHintHoverTimer);});
       // Entering a clicked hint stops its timer, so leaving must start it again or it stays forever.

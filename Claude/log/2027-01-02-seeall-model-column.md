@@ -12,3 +12,4 @@
 - **Why:** owner's screenshot; the tennis "Upgrade na PLATINUM" hint stayed open over the TT offer.
 - **Change:** the hint closes on every page or sport change, when its button disappears, and two seconds after the mouse leaves it.
 - **Test evidence:** `tests/browser_access_hint_closes.py` fails on main and passes here.
+- The hint also has a small × in its corner (owner's request), on phone and desktop.

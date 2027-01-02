@@ -12609,3 +12609,8 @@ body#blinqPremium#blinqPremium#blinqPremium #dailyHub[data-tab="see_all"] .hub-s
   body#blinqPremium#blinqPremium#blinqPremium #dailyHub[data-tab="see_all"] .hub-seeall-model .hub-number-stack strong {font-size:10.5px!important;line-height:1.2!important;font-variant-numeric:tabular-nums!important}
   body#blinqPremium#blinqPremium#blinqPremium #dailyHub[data-tab="see_all"] .hub-seeall-model .hub-number-stack small {order:-1!important;margin:0!important;font-size:8.5px!important;line-height:1.2!important;letter-spacing:.03em!important}
 }
+
+/* Small close button in the corner of the upgrade hint. */
+body#blinqPremium #accessHint.access-hint {padding-right:40px}
+body#blinqPremium #accessHint .access-hint-close {position:absolute;top:2px;right:2px;display:grid;place-items:center;width:34px;height:34px;min-height:0;margin:0;padding:0;border:0;border-radius:9px;background:transparent;color:#8fa79b;font-size:18px;font-weight:400;line-height:1}
+body#blinqPremium #accessHint .access-hint-close:is(:hover,:focus-visible) {background:rgba(121,242,177,.12);color:#f0faf6}
