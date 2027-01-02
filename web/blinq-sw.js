@@ -7,7 +7,7 @@ self.addEventListener('push', event => {
   const body = String(data.body ?? 'Nová BlinQ informácia.');
   const url = String(data.url || '/#predictions');
   const type = String(data.type || 'info');
-  if (type === 'match_reminder' || type === 'match_reminder_test') {
+  if (type === 'match_reminder' || type === 'match_reminder_test' || type === 'ace_added') {
     const expires = Date.parse(data.expires_at || '');
     if (!Number.isFinite(expires) || expires <= Date.now()) return;
   }
