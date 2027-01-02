@@ -438,7 +438,7 @@ def match_events(offer, predictions):
 
 
 def price_card(card, linked, now, *, min_probability=MIN_PROBABILITY, min_cushion=1.5):
-    """Owner rule: a real line at least 1.5 aces from the projection, best Slovak price on that side."""
+    """Owner rule: a real line 1.5 aces from the projection, or (min_cushion 0) the surest OVER line of TBT_ACES_SK_RULE."""
     from tbt.services.projection_odds import _player_ou_probability, choose_cushion_ace_line
     start, mean = _clock(card.get("scheduled_at")), _number(card.get("projection"))
     slots = [i for i, side in enumerate(("player1", "player2"))
@@ -453,20 +453,18 @@ def price_card(card, linked, now, *, min_probability=MIN_PROBABILITY, min_cushio
     if min_probability not in (0.55, MIN_PROBABILITY):
         raise ValueError("unsupported Aces probability floor")
     if min_cushion == 0.0:
-        # Only the individual SK player-total selector uses this trial.
-        # Evaluate each actual half-line on its own O/U probability; select
-        # the best verified price among qualifying sides, not an API line.
+        # OVER only: the model underestimates the aces of the stronger server, so its UNDER
+        # fails (5 sets: 8.5 projected, 15.2 real). Surest line first, best book on that line.
         eligible = []
         for option in options:
             line = _number(option.get("line"))
             if line is None or line % 1 != .5 or not .5 <= line <= 40.5:
                 continue
             over = _player_ou_probability(mean, "aces", line)
-            for side, probability in (("over",over),("under",1-over)):
-                odds = _number(option.get(side))
-                if odds is not None and 1.5 <= odds <= 100 and odds != 2.0 and probability >= min_probability:
-                    eligible.append((side, option, odds))
-        picked = max(eligible, key=lambda item: (item[2], -item[1]["line"], item[0])) if eligible else None
+            odds = _number(option.get("over"))
+            if odds is not None and 1.5 <= odds <= 100 and odds != 2.0 and over >= min_probability:
+                eligible.append(("over", option, odds))
+        picked = min(eligible, key=lambda item: (item[1]["line"], -item[2])) if eligible else None
     else:
         picked = choose_cushion_ace_line(mean, options)
     if picked is None:
@@ -483,7 +481,7 @@ def price_card(card, linked, now, *, min_probability=MIN_PROBABILITY, min_cushio
     out.update({
         "selection": label, "pick": label, "market_type": "Player Aces Over/Under",
         "projection_label": "Hráč · Aces O/U", "price_contract": "player_total_ou", "ou_side": side,
-        "market_line": line, "ace_cushion": round(abs(mean - line), 2), "selection_rule": "blinq_sk_probability_only_v1" if min_cushion == 0.0 else "blinq_cushion_v1",
+        "market_line": line, "ace_cushion": round(abs(mean - line), 2), "selection_rule": "blinq_sk_over_v1" if min_cushion == 0.0 else "blinq_cushion_v1",
         "model_probability": round(probability, 4), "expected_value": round(probability * odds - 1, 4),
         "odds": round(odds, 3), "price_status": "priced_projection", "provider_id": PROVIDER_ID,
         "captured_at": event["captured_at"], "odds_source": SOURCE, "odds_bookmaker": BOOKS[event["book"]],

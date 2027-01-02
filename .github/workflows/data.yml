@@ -233,9 +233,7 @@ jobs:
       TBT_ACES_MIN_GAP: ${{ vars.TBT_ACES_MIN_GAP_OWNER_APPROVED == 'true' && vars.TBT_ACES_MIN_GAP || '' }}
       BLINQ_ACES_V2_SHADOW: ${{ vars.BLINQ_ACES_V2_SHADOW || 'false' }}
       TBT_ACES_REAL_LINE_STRICT: ${{ vars.TBT_ACES_REAL_LINE_STRICT_OWNER_APPROVED == 'true' && vars.TBT_ACES_REAL_LINE_STRICT == 'true' && 'true' || 'false' }}
-      TBT_ACES_SK_ONLY: ${{ vars.TBT_ACES_SK_ONLY_OWNER_APPROVED == 'true' && vars.TBT_ACES_SK_ONLY == 'true' && 'true' || 'false' }}
-      TBT_ACES_SK_MIN55: ${{ vars.TBT_ACES_SK_MIN55_OWNER_APPROVED == 'true' && vars.TBT_ACES_SK_MIN55 == 'true' && 'true' || 'false' }}
-      TBT_ACES_SK_NO_CUSHION: ${{ vars.TBT_ACES_SK_NO_CUSHION_OWNER_APPROVED == 'true' && vars.TBT_ACES_SK_NO_CUSHION == 'true' && 'true' || 'false' }}
+      TBT_ACES_SK_RULE: ${{ vars.TBT_ACES_SK_RULE == 'true' && 'true' || 'false' }}
       TBT_ACES_LINE_FIRST_CANDIDATE: ${{ vars.TBT_ACES_LINE_FIRST_CANDIDATE_OWNER_APPROVED == 'true' && vars.TBT_ACES_LINE_FIRST_CANDIDATE == 'true' && 'true' || 'false' }}
       TBT_ACES_CUSHION_RULE: ${{ vars.TBT_ACES_CUSHION_RULE_OWNER_APPROVED == 'true' && vars.TBT_ACES_CUSHION_RULE == 'true' && 'true' || 'false' }}
       BLINQ_SELECTION_V2_SHADOW: ${{ vars.BLINQ_SELECTION_V2_SHADOW || 'false' }}

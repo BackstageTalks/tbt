@@ -1,4 +1,6 @@
-"""Owner-requested TEN player Aces O/U quote policy, default OFF.
+"""Owner-requested TEN player Aces O/U quote policy, default OFF (TBT_ACES_SK_RULE).
+
+One switch: Slovak price only, OVER only, at least 55 % on the offered line, no fixed cushion.
 
 Publish only a verified Slovak player-total quote, evaluated on its actual line.
 API-only candidates stay internal. No new prediction model, API request, local synthetic price,
@@ -13,7 +15,7 @@ from tbt.services.projection_odds import _is_dfs_book
 
 def enabled(env=None):
     source = os.environ if env is None else env
-    return str(source.get("TBT_ACES_SK_ONLY", "")).strip().lower() == "true"
+    return str(source.get("TBT_ACES_SK_RULE", "")).strip().lower() == "true"
 
 
 def _ace(row):
@@ -49,16 +51,12 @@ def _valid_quote(row, now, allowed):
 
 
 def minimum_probability(env=None):
-    source = os.environ if env is None else env
-    # 55% is a separately switchable, owner-requested trial for player
-    # totals only; actual SK line probability, never superiority or other markets.
-    return 0.55 if enabled(source) and str(source.get("TBT_ACES_SK_MIN55", "")).strip().lower() == "true" else 0.60
+    # Player totals only: probability of the offered line, never superiority or other markets.
+    return 0.55 if enabled(env) else 0.60
 
 
 def minimum_cushion(env=None):
-    source = os.environ if env is None else env
-    # Separately reversible, owner-gated removal for actual SK player O/U only.
-    return 0.0 if enabled(source) and str(source.get("TBT_ACES_SK_NO_CUSHION", "")).strip().lower() == "true" else 1.5
+    return 0.0 if enabled(env) else 1.5
 
 
 def filter_new_aces(rows, issued_event_ids, now, *, min_probability=None, min_cushion=None):
@@ -89,6 +87,8 @@ def filter_new_aces(rows, issued_event_ids, now, *, min_probability=None, min_cu
             try:
                 mean, line = float(row["projection"]), float(row["market_line"])
                 side = row["ou_side"]
+                if cushion == 0.0 and side != "over":
+                    raise ValueError("without a cushion only OVER is offered")
                 if not (isfinite(mean) and mean >= 0 and isfinite(line)
                         and abs(mean-line) >= cushion-1e-9
                         and ((side == "over" and line < mean) or (side == "under" and line > mean))):

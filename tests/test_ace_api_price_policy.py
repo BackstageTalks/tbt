@@ -27,12 +27,11 @@ def event(**updates):
                   captured_at=CAPTURE,scheduled_at=START,
                   lines=[dict(player=0,line=8.5,over=1.81,under=1.95,market_id='new-book-market')]),**updates)
 
-def test_flags_default_off_and_independent():
-    assert not policy.enabled({})
-    assert policy.minimum_probability({})==.60
-    assert policy.minimum_probability({'TBT_ACES_SK_MIN55':'true'})==.60
-    assert policy.minimum_probability({'TBT_ACES_SK_ONLY':'true'})==.60
-    assert policy.minimum_probability({'TBT_ACES_SK_ONLY':'true','TBT_ACES_SK_MIN55':'true'})==.55
+def test_one_switch_default_off():
+    on={'TBT_ACES_SK_RULE':'true'}
+    assert not policy.enabled({}) and not policy.enabled({'TBT_ACES_SK_RULE':'false'})
+    assert (policy.minimum_probability({}),policy.minimum_cushion({}))==(.60,1.5)
+    assert (policy.enabled(on),policy.minimum_probability(on),policy.minimum_cushion(on))==(True,.55,0.)
 
 def test_api_only_and_no_quote_wait_without_public_card():
     out,audit=policy.filter_new_aces([ace(),ace(odds=None)],[],NOW)
@@ -87,11 +86,6 @@ def test_late_sk_source_mark_actual_quote_only():
     policy.mark_issued_sk_sources(feed)
     assert a['sk_books']==['t'] and 'sk_books' not in b
 
-def test_cushion_trial_explicit_and_only_with_sk_gate():
-    assert policy.minimum_cushion({})==1.5
-    assert policy.minimum_cushion({'TBT_ACES_SK_NO_CUSHION':'true'})==1.5
-    assert policy.minimum_cushion({'TBT_ACES_SK_ONLY':'true','TBT_ACES_SK_NO_CUSHION':'true'})==0.
-
 def test_no_cushion_actual_sk_line_threshold():
     # Mean 10 / offered line 9.5: only 0.5 ace gap, actual P~56.6%.
     e=event(lines=[dict(player=0,line=9.5,over=1.92,under=1.71,market_id='m')])
@@ -110,3 +104,33 @@ def test_no_cushion_checks_all_actual_sk_lines_and_ignores_wrong_side():
                    dict(player=0,line=8.5,over=1.91,under=2.90,market_id='m2')])
     new,_=sk.price_card(ace(),[(e,{0:0,1:1})],NOW,min_probability=.55,min_cushion=0.)
     assert new['market_line']==8.5 and new['ou_side']=='over' and new['odds']==1.91
+
+def test_without_cushion_under_is_never_offered():
+    # P(under 11.5) is about 69 % at mean 10, still no card.
+    e=event(lines=[dict(player=0,line=11.5,over=2.60,under=1.55,market_id='m')])
+    links=[(e,{0:0,1:1})]
+    assert sk.price_card(ace(),links,NOW,min_probability=.55,min_cushion=0.)[0] is None
+    under,_=sk.price_card(ace(),links,NOW)
+    assert under['ou_side']=='under'
+    for fields in ({},{'odds_source':'fortuna_sk','provider_id':4}):
+        with patch.object(policy,'_valid_quote',return_value=True):
+            assert policy.filter_new_aces([dict(under,**fields)],[],NOW,min_probability=.55,min_cushion=0.)[0]==[]
+
+def test_surest_line_wins_and_best_book_on_it():
+    low=dict(player=0,line=8.5,over=1.60,under=2.17,market_id='low')
+    high=dict(player=0,line=9.5,over=1.99,under=1.72,market_id='high')
+    tip=(event(lines=[low,high]),{0:0,1:1})
+    nike=(event(book='nike-sk',event_id='n',lines=[dict(low,over=1.66,market_id='n-low')]),{0:0,1:1})
+    one,_=sk.price_card(ace(),[tip],NOW,min_probability=.55,min_cushion=0.)
+    two,_=sk.price_card(ace(),[tip,nike],NOW,min_probability=.55,min_cushion=0.)
+    assert (one['market_line'],one['odds'])==(8.5,1.60)
+    assert (two['market_line'],two['odds'],two['odds_bookmaker'])==(8.5,1.66,'Niké')
+
+def test_switch_on_through_environment(monkeypatch):
+    monkeypatch.setenv('TBT_ACES_SK_RULE','true')
+    e=event(lines=[dict(player=0,line=9.5,over=1.92,under=1.71,market_id='m')])
+    r=ace()
+    out,_=sk.apply_offer([r],{'test-1':[(e,{0:0,1:1})]},[r],lambda x:x,NOW,
+                         ace_min_probability=policy.minimum_probability(),ace_min_cushion=policy.minimum_cushion())
+    cards,audit=policy.filter_new_aces(out,[],NOW)
+    assert cards[0]['ou_side']=='over' and audit['added_55_to_60']==1
