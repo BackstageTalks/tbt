@@ -893,14 +893,17 @@ def main():
         # A fallback pool can cover both boards. Never mix balances across pools.
         pages = PAGES * len(READ)
         if "accounts" in result:
-            pages = 4 * (len(free.settings(os.environ)[0]) if pool == "pulseFallback" else 1)
+            pages = free.PAGES
         if morning_risk(account["used_this_month"], now, pages):
             print("::warning::Pulse: remaining balance cannot cover every future full morning without retries")
     print(json.dumps(result, ensure_ascii=False, indent=1))  # counts only
     if os.getenv("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
             out.write("### Slovenské kurzy a hranice\n```json\n" + json.dumps(result, ensure_ascii=False, indent=1) + "\n```\n")
-    if result["status"] == "unavailable" and not free.enabled():
+    for book, row in (result.get("books") or {}).items():
+        if row["status"] in ("missing_key", "duplicate_key", "key_refused", "HTTP_401", "HTTP_402", "HTTP_403"):
+            print(f"::warning::Pulse: {BOOKS[book]} {row['status']}")
+    if result["status"] == "unavailable":
         raise SystemExit("No Slovak bookmaker could be read")
     if result["status"] == "morning_reserved":
         print("::warning::Pulse: daytime read skipped, the rest of the month is kept for the mornings")

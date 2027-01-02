@@ -1,11 +1,17 @@
 """Opt-in free-key collection for tennis; no provider call without durable reservation."""
+from calendar import monthrange
 from datetime import timedelta, timezone
 from urllib.error import HTTPError, URLError
 import os
 import time
+from zoneinfo import ZoneInfo
 
 FLAG = "BLINQ_PULSE_FREE_KEYS"
 LIMIT = 500
+PAGES = 4  # a full morning read; 4 + 11 hourly + 1 extra page are 496 calls in 31 days
+LOCAL = ZoneInfo("Europe/Bratislava")
+# The table tennis rhythm: every hour, each bookmaker in its own window. Tipsport reads the Australian night last.
+HOURS = {"nike-sk": range(8, 19), "fortuna-sk": range(10, 21), "tipsport": range(12, 23)}
 KEY = "PULSE_PRO"
 SLOTS = {
     "tipsport": "PULSE_TENNIS_TIPSPORT",
@@ -23,15 +29,20 @@ def enabled(env=None):
     return (os.environ if env is None else env).get(FLAG) == "true"
 
 
-def settings(env):
-    raw = env.get("PULSE_TENNIS_BOOKS", "").strip() or "tipsport,fortuna-sk"
+def settings(env, now=None):
+    raw = env.get("PULSE_TENNIS_BOOKS", "").strip() or "tipsport,fortuna-sk,nike-sk"
     books = tuple(v.strip() for v in raw.split(","))
-    if not books or len(books) > 2 or len(set(books)) != len(books) or not set(books) <= SLOTS.keys():
+    if not books or len(set(books)) != len(books) or not set(books) <= SLOTS.keys():
         raise ValueError("Invalid configured tennis bookmaker list")
     book = env.get("PULSE_TENNIS_BOOK", "").strip() or "all"
-    if book != "all" and book not in books:
+    if book in ("all", "first"):  # the whole morning offer, or the first page of every bookmaker
+        return books, PAGES if book == "all" else 1
+    if book == "hourly":
+        hour = now.astimezone(LOCAL).hour
+        return tuple(item for item in books if hour in HOURS[item]), 1
+    if book not in books:
         raise ValueError("Requested bookmaker is not configured")
-    return books if book == "all" else (book,), 4 if book == "all" else 1
+    return (book,), 1
 
 
 def credentials(env):
@@ -69,7 +80,9 @@ def collect(state, now, get, pause=time.sleep, clock=None, env=None):
     import pulse_sk_offer as sk
 
     env = os.environ if env is None else env
-    books, page_cap = settings(env)
+    books, page_cap = settings(env, now)
+    if not books:
+        return {"status": "outside_hours", "calls": 0, "books": {}, "accounts": {}}
     values, aliases = credentials(env)
     utc = now.astimezone(timezone.utc)
     month = utc.strftime("%Y-%m")
@@ -82,7 +95,7 @@ def collect(state, now, get, pause=time.sleep, clock=None, env=None):
     calls, successful, last = {}, {}, {}
     refused_slots = set()
     for book in books:
-        slot = SLOTS[book] if values[SLOTS[book]] else KEY
+        slot = SLOTS[book]  # owner: one key per bookmaker, never another key instead
         slot_for[book] = slot
         calls.setdefault(slot, 0)
         successful.setdefault(slot, 0)
@@ -103,6 +116,9 @@ def collect(state, now, get, pause=time.sleep, clock=None, env=None):
                 return None
             if _used(state, slot, month) >= LIMIT:
                 report[book]["status"] = "month_cap"
+                return None
+            if page_cap == 1 and LIMIT - _used(state, slot, month) <= PAGES * (monthrange(utc.year, utc.month)[1] - utc.day):
+                report[book]["status"] = "morning_reserved"  # the coming mornings go first
                 return None
             if book in last and (delay := sk.GAP - (time.monotonic() - last[book])) > 0:
                 pause(delay)

@@ -1,17 +1,16 @@
 name: BlinQ slovenské hranice na esá (PulseScore)
-# External cron owns the time: 04:50 Bratislava before the morning model, optionally once more
-# during the day with book=first. One key, PULSE_PRO: 500 calls a month, one a minute per bookmaker. No CDB, no publication.
-# A full read takes 5 to 11 calls (at most 15 without retries), a first-page read 3; 12 are kept for every coming morning.
+# Two reads: the external cron at 04:50 Bratislava takes the whole offer before the morning model, and every hour from 08:05
+# to 22:05 (UTC+1) one page of each bookmaker in its window is read and the offer is refreshed right after it.
+# One key per bookmaker, 500 calls a month each: PULSE_TS Tipsport, PULSE_K Fortuna, PULSE_L Niké. No CDB, no publication here.
 on:
-  # Tipsport lists its ace lines during the day: one call each, shortly before the 09:15, 11:15 and 17:15 UTC offer refresh.
   schedule:
-    - cron: '40 8,10,16 * * *'
+    - cron: '5 7-21 * * *'
   workflow_dispatch:
     inputs:
       book:
         description: all = full morning read, first = only the first page of every bookmaker, one bookmaker = its first page
         type: choice
-        options: [all, first, tipsport, fortuna-sk, nike-sk]
+        options: [all, first, hourly, tipsport, fortuna-sk, nike-sk]
         default: all
 permissions:
   contents: read
@@ -31,12 +30,12 @@ jobs:
         env:
           PYTHONPATH: api:scripts
           TBT_PULSE_PAGE_EVIDENCE: ${{ vars.TBT_PULSE_PAGE_EVIDENCE }}
-          BLINQ_PULSE_FREE_KEYS: ${{ vars.BLINQ_PULSE_FREE_KEYS }}
-          PULSE_TENNIS_BOOK: ${{ github.event_name == 'schedule' && 'tipsport' || inputs.book }}
+          BLINQ_PULSE_FREE_KEYS: ${{ vars.BLINQ_PULSE_FREE_KEYS == 'false' && 'false' || 'true' }}
+          PULSE_TENNIS_BOOK: ${{ github.event_name == 'schedule' && 'hourly' || inputs.book }}
           PULSE_TENNIS_BOOKS: ${{ vars.PULSE_TENNIS_BOOKS }}
-          PULSE_TENNIS_TIPSPORT: ${{ secrets.PULSE_TENNIS_TIPSPORT }}
-          PULSE_TENNIS_FORTUNA: ${{ secrets.PULSE_TENNIS_FORTUNA }}
-          PULSE_TENNIS_NIKE: ${{ secrets.PULSE_TENNIS_NIKE }}
+          PULSE_TENNIS_TIPSPORT: ${{ secrets.PULSE_TS || secrets.TS }}
+          PULSE_TENNIS_FORTUNA: ${{ secrets.PULSE_K }}
+          PULSE_TENNIS_NIKE: ${{ secrets.PULSE_L }}
           PULSE_PRO: ${{ secrets.PULSE_PRO }}
           TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           BLINQ_SK_LAG_V1_ENABLED: ${{ vars.BLINQ_SK_LAG_V1_ENABLED }}
@@ -49,3 +48,15 @@ jobs:
         run: |
           python -m pip install --quiet 'httpx>=0.27,<1'
           python -m tbt.providers.quota_sample
+  refresh:
+    # Same guard as the external hourly call: a running refresh is never doubled.
+    needs: collect
+    if: ${{ !cancelled() && needs.collect.result != 'skipped' && (github.event_name == 'schedule' || inputs.book == 'hourly') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run intraday-refresh.yml --repo "$GITHUB_REPOSITORY" --ref main
