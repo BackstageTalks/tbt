@@ -86,15 +86,3 @@ def test_late_sk_source_mark_actual_quote_only():
     a=sk_ace();b=ace(event_id='other');feed={'ace_picks':[a,b]}
     policy.mark_issued_sk_sources(feed)
     assert a['sk_books']==['t'] and 'sk_books' not in b
-
-def test_55_projection_admission_only_for_aces():
-    from tbt.services import ace_selection as sel
-    p1={"estimate":10., "samples":30, "surface_samples":15}
-    p2={"estimate":8., "samples":30, "surface_samples":15}
-    # Shortlist threshold is independent of the actual SK market probability.
-    # Most Aces/DF callers retain .60 default.
-    with patch.object(sel,"_predictive_confidence",return_value=(.575,.575,2.,None)), patch.object(sel,"_apply_empirical_calibration",return_value=.575):
-        assert sel._card(ace(),"aces",p1,p2) is None
-        assert sel._card(ace(),"double_faults",p1,p2,confidence_floor=.55) is None
-        assert sel._card(ace(),"aces",p1,p2,confidence_floor=.55)["projection_confidence"]==.575
-        assert sel._card(ace(),"aces",p1,p2,confidence_floor=.60) is None

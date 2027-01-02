@@ -51,7 +51,7 @@ def _valid_quote(row, now, allowed):
 def minimum_probability(env=None):
     source = os.environ if env is None else env
     # 55% is a separately switchable, owner-requested trial for player
-    # totals only; both candidate and actual SK line floors, other markets intact.
+    # totals only; actual SK line probability, never superiority or other markets.
     return 0.55 if enabled(source) and str(source.get("TBT_ACES_SK_MIN55", "")).strip().lower() == "true" else 0.60
 
 

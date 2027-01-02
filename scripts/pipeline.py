@@ -2722,7 +2722,6 @@ def main():
             matches, ace_predictions, now=selection_now,
             per_market_limit=10, total_limit=20, target_count=10,
             allow_local_aces_fallback=True,
-            ace_min_probability=ace_api_price_policy.minimum_probability(),
         )
         # Private C-015 shadow only: freeze a minimal copy before any odds
         # attachment. The workflow persists it separately from serving artifacts.
@@ -3193,8 +3192,7 @@ def main():
                     ace_picks, sk_links, predictions,
                     lambda rows: select_ace_picks(
                         matches, rows, now=selection_now, per_market_limit=20, total_limit=40, target_count=20,
-                        allow_local_aces_fallback=True,
-                        ace_min_probability=ace_api_price_policy.minimum_probability())[0],
+                        allow_local_aces_fallback=True)[0],
                     sk_now, ace_min_probability=ace_api_price_policy.minimum_probability())
                 ace_winner_picks, sk_report["most_aces"] = price_most_aces(ace_winner_picks, sk_links, sk_now)
             except Exception as exc:
