@@ -20,10 +20,11 @@ def readback(day, **counts):
 @pytest.mark.parametrize("counts,fails,level", [
     ({"top_daily_picks": 1}, False, "notice"), ({"value_picks": 1}, False, "notice"),
     ({"prime_picks": 21, "ace_picks": 6}, False, "notice"),  # 2026-12-23: a false alarm
-    ({}, False, "warning"),  # published, every section empty: visible, no alarm e-mail
+    ({}, True, "error"),  # all categories empty after bounded readbacks
     ({"upcoming": 0}, True, "error"),
 ])
 def test_alarm_fails_run_only_without_offer(monkeypatch, capsys, counts, fails, level):
+    monkeypatch.setattr(mr.time, "sleep", lambda _: None)
     monkeypatch.setenv("WORKER_TOKEN", "test")
     monkeypatch.setenv("PUBLIC_BASE", "https://example.invalid")
     def open_request(req, **kw):
@@ -86,3 +87,37 @@ def test_alarm_distinguishes_stale_unready_unknown_and_cross_market_authority():
     row["visible_counts"]["top_daily_picks"] = 1
     row["offer_authority_keys"] = {"value": ["other"]}
     assert "potvrdenie" in mr.alarm_reason(row, day)
+
+
+def test_each_visible_section_requires_its_own_confirmation():
+    d = "2027-01-01"
+    a = readback(d, top_daily_picks=1, value_picks=1)
+    assert mr.alarm_reason(a, d) is None
+    a["offer_authority_keys"]["value"] = []
+    assert "potvrdenie" in mr.alarm_reason(a, d)
+
+
+def test_delayed_publication_recovers_with_get_only(monkeypatch):
+    day = datetime.now(mr.ZONE).date().isoformat()
+    replies = [readback(day), readback(day, prime_picks=2)]
+    def read(req, timeout):
+        assert req.get_method() == "GET" and timeout == 15
+        return io.BytesIO(json.dumps(replies.pop(0)).encode())
+    monkeypatch.setenv("WORKER_TOKEN", "test")
+    monkeypatch.setenv("PUBLIC_BASE", "https://example.invalid")
+    with patch.object(mr, "urlopen", read), patch.object(mr.time, "sleep") as sleep:
+        mr.alarm()
+    sleep.assert_called_once_with(10)
+    assert not replies
+
+
+@pytest.mark.parametrize("status,attempts", [(403,1),(429,1),(503,3)])
+def test_bounded_failures_do_not_disclose_details(status, attempts, monkeypatch, capsys):
+    monkeypatch.setenv("WORKER_TOKEN", "test")
+    monkeypatch.setenv("PUBLIC_BASE", "https://example.invalid")
+    error = mr.HTTPError("url",status,"private-detail",{},None)
+    with patch.object(mr, "urlopen", side_effect=error) as read, patch.object(mr.time, "sleep"):
+        with pytest.raises(SystemExit):
+            mr.alarm()
+    assert read.call_count == attempts
+    assert "private-detail" not in capsys.readouterr().out
