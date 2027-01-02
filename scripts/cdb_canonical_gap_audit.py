@@ -35,6 +35,8 @@ def coverage(matches) -> dict:
             for field in FIELDS
         },
     })
+    from tbt.tour_scope import match_is_itf_like
+    target = defaultdict(lambda: [0, 0])
     seen = set()
     total = 0
     for match in matches:
@@ -56,6 +58,11 @@ def coverage(matches) -> dict:
         total += 1
         core = [values.get(f"{side}_{field}") is not None
                 for field in CORE for side in ("p1", "p2")]
+        if year >= 2020:
+            scope = "itf_like" if match_is_itf_like(match) else "other_including_unclassified"
+            counts = target[year, tour, scope]
+            counts[0] += 1
+            counts[1] += int(all(core))
         if all(core):
             slot["core_complete_matches"] += 1
         if not any(core):
@@ -95,7 +102,24 @@ def coverage(matches) -> dict:
         "core_complete_pct": round(100 * complete / total, 4) if total else None,
         "fields": field_totals,
     }
+    if sum(n for n, _ in target.values()) != sum(
+            row["matches"] for row in table if row["year"] >= 2020):
+        raise ValueError("2020+ target count mismatch")
+    def progress(n, complete):
+        return {"matches": n, "core_complete_matches": complete,
+                "needed_for_99": max(0, (99 * n + 99) // 100 - complete),
+                "core_complete_pct": round(100 * complete / n, 4) if n else None}
+
+    included = [v for (_, _, scope), v in target.items() if scope != "itf_like"]
     return {
+        "core_2020_2026": {
+            "excluding_itf_like_including_unclassified": progress(
+                sum(n for n, _ in included), sum(c for _, c in included)),
+            "year_tour_scope": [
+                {"year": y, "tour": t, "scope": scope, **progress(n, c)}
+                for (y, t, scope), (n, c) in sorted(target.items())
+            ],
+        },
         "schema": 1,
         "state": "CDB_GAP_AUDIT_READ_ONLY",
         "production_mutated": False, "api_requests": 0,
