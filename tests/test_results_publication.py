@@ -96,6 +96,10 @@ def test_market_issuance_freezes_deployed_rank_and_adjusted_probability():
     pub = confirmed[0]["market_publications"][0]
     snapshot = pub["issued_snapshot"]
     assert snapshot["source"] == "deployed_feed_at_issuance"
+    assert snapshot["offer_clock"]["confirmation_day"] == "2026-09-07"
+    assert snapshot["offer_clock"]["confirmed_at"] == pub["issued_at"]
+    from tbt.services.ace_ou_evidence import public_market_publication
+    assert "offer_clock" not in public_market_publication(pub)["issued_snapshot"]
     assert snapshot["captured_at"] == pub["issued_at"]
     assert snapshot["model_probability"] == pub["model_probability"] == .80
     assert abs(snapshot["blinq_probability"] - .74) < 1e-12

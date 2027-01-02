@@ -849,3 +849,17 @@ def test_primary_audit_distinguishes_unrequested_rows_from_missing_quotes():
     assert counts['eligible_candidates'] == 2 and counts['limited_out'] == 1
     assert counts['odds_requested'] == 1 and counts['missing_event_id_skipped'] == 0
     assert provider.called == [('strong', 1)]
+
+
+def test_value_stress_is_explicit_and_releases_top_slot():
+    import copy
+    rows = [row('marginal', .62, 1.81, 1.82), row('strong', .80, 1.90, 1.94)]
+    before = copy.deepcopy(rows)
+    normal = select_market_sections(rows)
+    alternative = select_market_sections(rows, _value_stress_shadow=True)
+    assert rows == before
+    assert {x['event_id'] for x in normal['value_picks']} == {'strong', 'marginal'}
+    assert [x['event_id'] for x in alternative['value_picks']] == ['strong']
+    assert alternative['market_selection']['selection_policy'] == 'offline_value_stress_v1'
+    assert [x['event_id'] for x in alternative['top_daily_picks']] == ['marginal']
+    assert select_market_sections(rows) == normal
