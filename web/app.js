@@ -6834,11 +6834,6 @@
           :id==='projects'?'Vidí ju iba člen skupiny':id==='upgrade'&&plan==='goat'?'Ukáže sa ako Predĺžiť, doživotnému účtu sa nezobrazí':where?`Prístup zapnutý v ${where}`:'Bez obmedzenia prístupu'};
     });
   }
-  // Whether the padlock of this icon has an upgrade to offer: some higher level on sale opens it.
-  function panelHasOffer(id,plan){
-    const opens={live:x=>membershipAtLeast(x,notificationAudienceConfig().live_min_level),info:()=>true,tt:x=>ttPageOpen(x),hb:x=>hbPageOpen(x),results:x=>resultsAccessAllowed(x),compare:x=>comparatorPlanAllowed(x),bracket:x=>bracketPageAllowed(x)}[id];
-    return Boolean(opens&&higherUnlockPlan(opens,plan));
-  }
   const adminPanelSvg=id=>document.querySelector(PANEL_NODES[id])?.querySelector('svg')?.outerHTML||'';
   function adminPanelPreview(plan){
     const icons=adminPanelIcons(plan),shown=icons.filter(x=>!x.off),name=x=>escapeHtml(panelLabel(x.id)),list=(title,items)=>items.length?`<li><strong>${title}:</strong> ${items.join(', ')}</li>`:'';
@@ -11369,6 +11364,11 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   // One rule for every icon: Zobraziť decides whether it is shown, access whether it opens or stays with its padlock
   // and offers the upgrade. Zamknúť only means that the member cannot change it.
   function panelTeaser(id,rule){return !rule.hidden.includes(id);}
+  // Whether the padlock of this icon has an upgrade to offer: some higher level on sale opens it.
+  function panelHasOffer(id,plan){
+    const opens={live:x=>membershipAtLeast(x,notificationAudienceConfig().live_min_level),info:()=>true,tt:x=>ttPageOpen(x),hb:x=>hbPageOpen(x),results:x=>resultsAccessAllowed(x),compare:x=>comparatorPlanAllowed(x),bracket:x=>bracketPageAllowed(x)}[id];
+    return Boolean(opens&&higherUnlockPlan(opens,plan));
+  }
   // Same real controls; TT/HB have one logical ID despite legacy icon duplicates.
   const PANEL_NODES={tennis:'.reference-navigation [data-route="predictions"]',results:'.reference-navigation [data-route="results"]',bracket:'.reference-navigation [data-route="bracket"]',compare:'.reference-navigation [data-route="compare"]',projects:'#bqm-projects',live:'#insightShortcut',upgrade:'#topUpgradeButton',tt:'#ttNavLink',hb:'#hbNavLink',info:'#insightBell'};
   const PANEL_PREF_PREFIX='blinq.panel.preferences.v1.';

@@ -23,7 +23,7 @@ def split_admin(web: Path):
     public = source[:start] + shared + source[end:]
     # Pass immutable app bindings explicitly. The session generation must stay live.
     names = ",".join("""
-        $ PANEL_END_ICON PANEL_NODES PANEL_PERSONAL_IDS applyPanel panelNoAccess panelTeaser panelLabel panelRule DAILY_HUB_TABS MONTHLY_LEVELS MONTHLY_SECTIONS RESULT_CATEGORY_BY_TAB STATS_MARKET_TABS
+        $ PANEL_END_ICON PANEL_NODES PANEL_PERSONAL_IDS applyPanel panelNoAccess panelTeaser panelHasOffer panelLabel panelRule DAILY_HUB_TABS MONTHLY_LEVELS MONTHLY_SECTIONS RESULT_CATEGORY_BY_TAB STATS_MARKET_TABS
         TELEGRAM_SENDING_FIELDS TELEGRAM_SIZE_FIELDS TELEGRAM_TEXT_SIZES telegramTextSize VERIFIED_RUNTIME_UI_KEY accessContexts adminTierLabel
         aceWithoutMarketOdds csvArchiveState retryCsvArchive aceDfLegacyResultDisplayOdds aceDfResultKpiOdds adminTelegramIcon applyV6514AdminCleanup
         approvedLocalAceResultOdds bannerColorOptions bannerCreativeClasses bannerCreativeStyle
