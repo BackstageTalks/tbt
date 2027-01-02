@@ -102,12 +102,11 @@ def collect(state, now, get, pause=time.sleep, clock=None, env=None):
     # Validate selected ledgers before any provider request.
     for slot in calls:
         _used(state, slot, month)
-    if page_cap == 1:
-        # A daytime read never spends what its own key needs for the coming mornings.
-        sharing = {slot: sum(other == slot for other in slot_for.values()) for slot in calls}
-        for book in books:
-            if report[book]["status"] == "ok" and _used(state, slot_for[book], month) + reserve(utc) * sharing[slot_for[book]] >= LIMIT:
-                report[book]["status"] = "morning_reserved"
+    # A daytime read never spends what its key needs for the coming mornings. Every configured
+    # bookmaker on that key counts, also when this dispatch asks for one of them only.
+    everyone = settings({**env, "PULSE_TENNIS_BOOK": "all"})[0]
+    ceiling = {slot: LIMIT - (reserve(utc) * sum((SLOTS[book] if values[SLOTS[book]] else KEY) == slot for book in everyone)
+                              if page_cap == 1 else 0) for slot in calls}
     waiting = [book for book in books if report[book]["status"] == "ok"]
 
     def read(book, page):
@@ -116,8 +115,9 @@ def collect(state, now, get, pause=time.sleep, clock=None, env=None):
             if slot in refused_slots:
                 report[book]["status"] = "key_refused"
                 return None
-            if _used(state, slot, month) >= LIMIT:
-                report[book]["status"] = "month_cap"
+            used = _used(state, slot, month)
+            if used >= ceiling[slot]:  # before every attempt: retries and bookmakers sharing the key spend it too
+                report[book]["status"] = "month_cap" if used >= LIMIT else "morning_reserved"
                 return None
             if book in last and (delay := sk.GAP - (time.monotonic() - last[book])) > 0:
                 pause(delay)

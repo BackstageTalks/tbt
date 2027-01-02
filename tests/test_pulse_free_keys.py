@@ -85,6 +85,19 @@ class FreeKeysTests(TestCase):
         result = free.collect(shared, day, get, pause=lambda _: None, env={free.KEY: "synthetic-fallback", "PULSE_TENNIS_BOOK": "first"})
         get.assert_not_called()
 
+    def test_reserve_holds_for_retries_and_every_book_of_a_shared_key(self):
+        day = datetime(2027, 1, 11, 12, tzinfo=UTC)
+        state = Store({"free_usage": {T: {"2027-01": 419}}})
+        get = mock.Mock(side_effect=URLError("offline"))
+        free.collect(state, day, get, pause=lambda _: None, env={**ENV, "PULSE_TENNIS_BOOK": TIP})
+        self.assertEqual((get.call_count, state.data["free_usage"][T]["2027-01"]), (1, 420))
+        for used, book, expected in ((339, "first", 1), (340, TIP, 0)):  # two books: 160 calls kept
+            state = Store({"free_usage": {free.KEY: {"2027-01": used}}})
+            get = mock.Mock(return_value={"events": [], "hasNextPage": True})
+            result = free.collect(state, day, get, pause=lambda _: None, env={free.KEY: "synthetic-fallback", "PULSE_TENNIS_BOOK": book})
+            self.assertEqual((get.call_count, state.data["free_usage"][free.KEY]["2027-01"]), (expected, 340))
+            self.assertEqual(result["books"][FORT if book == "first" else TIP]["status"], "morning_reserved")
+
     def test_hourly_half_day_fits_the_month(self):
         """Twelve hourly reads and a four-page morning read every day of a 31-day month stay within one key."""
         state, seen = Store(), []
