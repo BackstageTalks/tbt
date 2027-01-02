@@ -1025,18 +1025,16 @@
         if(resultsMismatch){
           // Do not upsell an already entitled member when API and presentation
           // settings disagree (for example during an admin-storage outage).
-          delete node.dataset.upgradePlan;
+          delete node.dataset.upgradePlan;delete node.dataset.accessClosed;
           delete node.dataset.upgradeSection;
           delete node.dataset.upgradeExplicit;
           node.setAttribute('aria-label',lcopy('Results temporarily unavailable','Výsledky sú dočasne nedostupné','Výsledky jsou dočasně nedostupné'));
         }else{
-          node.dataset.upgradePlan=resultsPlan;
-          node.dataset.upgradeSection=lcopy('Results','Výsledky','Výsledky');
-          node.dataset.upgradeExplicit='1';
-          node.setAttribute('aria-label',`${lcopy('Results','Výsledky','Výsledky')} · ${accessHintDetails(resultsPlan,'').title}`);
+          markAccess(node,resultsPlan,lcopy('Results','Výsledky','Výsledky'));
+          if(resultsPlan)node.dataset.upgradeExplicit='1';else delete node.dataset.upgradeExplicit;
         }
       }else{
-        delete node.dataset.upgradePlan;
+        delete node.dataset.upgradePlan;delete node.dataset.accessClosed;
         delete node.dataset.upgradeSection;
         delete node.dataset.upgradeExplicit;
         node.setAttribute('aria-label',lcopy('Results','Výsledky','Výsledky'));
@@ -1048,11 +1046,9 @@
       if(!node)return;
       node.classList.toggle('comparator-nav-locked',comparatorLocked);
       if(comparatorLocked){
-        node.dataset.upgradePlan=comparatorPlan;
-        node.dataset.upgradeSection=lcopy('Match Comparator','Porovnávač','Porovnávač');
-        node.setAttribute('aria-label',`${lcopy('Match Comparator','Porovnávač','Porovnávač')} · ${accessHintDetails(comparatorPlan,'').title}`);
+        markAccess(node,comparatorPlan,lcopy('Match Comparator','Porovnávač','Porovnávač'));
       }else{
-        delete node.dataset.upgradePlan;
+        delete node.dataset.upgradePlan;delete node.dataset.accessClosed;
         delete node.dataset.upgradeSection;
         node.setAttribute('aria-label',lcopy('Match Comparator','Porovnávač','Porovnávač'));
       }
@@ -1066,8 +1062,8 @@
       if(!node)return;
       const name=routeMeta.bracket[1],locked=!bracketPageAllowed(),plan=locked?firstBracketUnlockPlan():'';
       node.classList.toggle('is-tt-locked',locked);
-      if(locked){node.dataset.upgradePlan=plan;node.dataset.upgradeSection=name;node.removeAttribute('data-nav-tooltip');node.setAttribute('aria-label',`${name} · ${accessHintDetails(plan,'').title}`);}
-      else{delete node.dataset.upgradePlan;delete node.dataset.upgradeSection;node.dataset.navTooltip=name;node.setAttribute('aria-label',name);}
+      if(locked){markAccess(node,plan,name);node.removeAttribute('data-nav-tooltip');}
+      else{delete node.dataset.accessClosed;delete node.dataset.upgradePlan;delete node.dataset.upgradeSection;node.dataset.navTooltip=name;node.setAttribute('aria-label',name);}
     };
     const syncRouteIcons=host=>{
       if(!host)return;
@@ -1339,9 +1335,11 @@
           delete node.dataset.accessAutoLock;
           node.dataset.uiStateLabel=lcopy('Temporarily unavailable','Dočasne nedostupné','Dočasně nedostupné');
         }else{
-          if(!node.dataset.upgradePlan){
+          if(!node.dataset.upgradePlan||id==='SIDEBAR_RESULTS'&&node.dataset.accessAutoLock==='1'){
             const sectionKey=dashboardSectionKeyForSidebarElement(id)||'top_daily';
-            node.dataset.upgradePlan=id==='SIDEBAR_RESULTS'?firstResultsUnlockPlan():firstUnlockPlan(sectionKey,0,true);
+            const target=id==='SIDEBAR_RESULTS'?firstResultsUnlockPlan():firstUnlockPlan(sectionKey,0,true);
+            if(!target){delete node.dataset.upgradePlan;delete node.dataset.upgradeSection;delete node.dataset.accessAutoLock;node.dataset.uiStateLabel=accessClosedText(lcopy('Results','Výsledky','Výsledky'));return;}
+            node.dataset.upgradePlan=target;
             node.dataset.upgradeSection=node.textContent?.trim().slice(0,70)||dashboardSectionConfig(sectionKey).label||'BlinQ';
             node.dataset.accessAutoLock='1';
           }
@@ -2076,10 +2074,19 @@
     return {plans:Object.fromEntries(membershipHierarchy.map(id=>[id,current?.[id]!==false]))};
   }
   function bracketPageAllowed(plan=accountPlan()){return plan==='admin'||bracketPageConfig().plans[plan]===true;}
-  function firstBracketUnlockPlan(plan=accountPlan()){
-    const plans=bracketPageConfig().plans,start=Math.max(0,membershipHierarchy.indexOf(plan));
-    return [...membershipHierarchy.slice(start),...membershipHierarchy].find(id=>plans[id])||'goat';
+  // The offer behind a padlock: the nearest HIGHER level on sale that really opens the section, '' when there is none.
+  function higherUnlockPlan(opens,plan=accountPlan()){
+    const own=membershipHierarchy.indexOf(String(plan||'').toLowerCase()==='trial'?'rookie':String(plan||'').toLowerCase());
+    return membershipHierarchy.find((id,i)=>i>own&&state.ui?.plans?.[id]?.enabled!==false&&opens(id))||'';
   }
+  function accessClosedText(name){return lcopy(`${name}: not available right now`,`${name}: teraz nedostupné`,`${name}: teď nedostupné`);}
+  // A padlock without an offer: no upgrade target, the click only says so.
+  function markAccess(node,plan,section){
+    if(plan){node.dataset.upgradePlan=plan;node.dataset.upgradeSection=section;delete node.dataset.accessClosed;}
+    else{delete node.dataset.upgradePlan;delete node.dataset.upgradeSection;node.dataset.accessClosed=section;}
+    node.setAttribute('aria-label',plan?`${section} · ${accessHintDetails(plan,'').title}`:accessClosedText(section));
+  }
+  function firstBracketUnlockPlan(plan=accountPlan()){return higherUnlockPlan(bracketPageAllowed,plan);}
   // Owner 27.11: separate per-level switch for Analysis inside the bracket.
   // Older configs without it fall back to the Comparator rules.
   function bracketAnalysisAccessConfig(){
@@ -2103,15 +2110,9 @@
     const normalized=String(plan||'').toLowerCase()==='trial'?'rookie':String(plan||'').toLowerCase();
     return comparatorAccessConfig().plans?.[normalized]!==false;
   }
-  function firstComparatorUnlockPlan(plan=accountPlan()){
-    const current=String(plan||'').toLowerCase()==='trial'?'rookie':String(plan||'').toLowerCase();
-    const start=Math.max(0,membershipHierarchy.indexOf(current));
-    const plans=comparatorAccessConfig().plans||{};
-    for(let i=start;i<membershipHierarchy.length;i++){if(plans[membershipHierarchy[i]]!==false)return membershipHierarchy[i];}
-    for(const id of membershipHierarchy){if(plans[id]!==false)return id;}
-    return 'goat';
-  }
+  function firstComparatorUnlockPlan(plan=accountPlan()){return higherUnlockPlan(comparatorPlanAllowed,plan);}
   function lockedRouteHtml(name,minPlan){
+    if(!minPlan)return `<div class="comparator-locked-inline" role="status"><span aria-hidden="true">🔒</span><span>${escapeHtml(accessClosedText(name))}</span></div>`;
     const required=String(upgradePlanLabel(minPlan)||minPlan).replace(/^BlinQ\s+/i,'').toUpperCase();
     return `<button type="button" class="comparator-locked-inline" data-upgrade-plan="${escapeHtml(minPlan)}" data-upgrade-section="${escapeHtml(name)}" aria-label="${escapeHtml(lcopy(`${name} available from ${required}`,`${name}: dostupné od úrovne ${required}`,`${name}: dostupné od úrovně ${required}`))}"><span aria-hidden="true">🔒</span><span>${escapeHtml(lcopy(`Available from ${required}`,`Dostupné od úrovne ${required}`,`Dostupné od úrovně ${required}`))}</span></button>`;
   }
@@ -5019,7 +5020,7 @@
     const nav=$('mobileTabs')?.getBoundingClientRect(),fixed=nav?.height&&getComputedStyle($('mobileTabs')).position==='fixed';
     bar.style.setProperty('--preview-nav',fixed?`${Math.max(0,Math.round(innerHeight-nav.top))}px`:'0px');
   }
-  function setRoute(route,push=true){ hideAccessHint(); ttSelected=route==='tt'||(route==='predictions'&&!push&&location.hash==='#tt');ttResultsOn=route==='resultstt'||(route==='results'&&!push&&location.hash==='#resultstt');hbSelected=route==='handball'||(route==='predictions'&&!push&&location.hash==='#handball');hbResultsOn=route==='resultshandball'||(route==='results'&&!push&&location.hash==='#resultshandball');if(route==='handball')route='predictions';if(route==='resultshandball'){route='results';hbResultsPage=0;}if(route==='tt')route='predictions';if(route==='resultstt'){route='results';ttResultsPage=0;} if(route!=='admin'&&state.route==='admin')document.querySelector('blinq-quotas')?.remove(); if(route==='top200')route='predictions'; if(!routeMeta[route]) route='predictions'; if(route==='results'&&!resultsAccessAllowed()){const source=document.querySelector('.reference-navigation [data-route="results"]')||document.querySelector('#mobileTabs [data-route="results"]')||document.body;const plan=firstResultsUnlockPlan();showAccessHint(source,plan,lcopy('Results','Výsledky','Výsledky'),true);if(['#results','#resultstt','#resultshandball'].includes(location.hash))history.replaceState(null,'','#predictions');route='predictions';} if(route==='admin'&&!isAdminAccount()) route='predictions'; document.body.classList.toggle('blinq-home',route==='predictions'); document.body.classList.toggle('blinq-admin',route==='admin'); document.body.classList.toggle('blinq-route',route!=='predictions'&&route!=='admin'); document.body.classList.toggle('blinq-compare',route==='compare'); const section=dashboardSectionKeys.includes(route)?dashboardSectionConfig(route):null; if(section&&route!=='predictions'&&route!=='results'&&elementAccess(section.sidebar_element)!=='active'&&state.route!=='admin'){const source=document.querySelector(`[data-route="${CSS.escape(route)}"]`)||document.body;showAccessHint(source,firstUnlockPlan(route,0,true),section.label||route,true);route='predictions';} if(route==='admin'&&state.previewPlan){state.previewPlan=null;refreshLevelPreview();} const routeChanged=state.route!==route;state.route=route;renderCookieConsent(false);if(routeChanged)state.page=0;const meta=routePresentationMeta(route); const overview=route==='predictions'; const routeHeading=$('routeHeading'); if(routeHeading) routeHeading.hidden=overview; const pageEyebrow=$('pageEyebrow'),pageSubtitle=$('pageSubtitle'); if(pageEyebrow){pageEyebrow.textContent=meta[0];pageEyebrow.hidden=route==='results'||route==='compare';} $('pageTitle').textContent=meta[1]; if(pageSubtitle){pageSubtitle.textContent=meta[2];pageSubtitle.hidden=route==='results'||route==='compare';} const topbar=document.querySelector('.dashboard-topbar'); if(topbar) topbar.classList.toggle('overview-mode',overview); $('predictionsView').hidden=!overview; $('routePanel').hidden=overview; const prepared=state._feedShellJustRendered===true;state._feedShellJustRendered=false; if(!prepared)renderNavigation(); if(overview){renderPredictions();if(!prepared)renderMarketSections();renderDailyHub();if(!prepared)renderDashboardResultsPreview();applyAccessStates();} else renderRoute(route); const hash=route==='results'&&ttResultsOn?'resultstt':hbResultsVisible()?'resultshandball':hbVisible()?'handball':route;if(push&&location.hash!==`#${hash}`) history.pushState(null,'',`#${hash}`); window.BlinqUI.routeChanged(route,push,ttSelected?'tt':hbVisible()?'handball':route); updateLanguageLinks(); document.title=hbResultsVisible()?lcopy('Handball results','Výsledky · Hádzaná','Výsledky · Házená')+' · BlinQ':hbVisible()?hbName()+' · BlinQ':ttResultsVisible()?lcopy('Table tennis results','Výsledky · Stolný tenis','Výsledky · Stolní tenis')+' · BlinQ':ttSelected?lcopy('Table tennis','Stolný tenis','Stolní tenis')+' · BlinQ':`${meta[1]} · BlinQ`; if(route!=='admin')translatePublicDom(document.body); }
+  function setRoute(route,push=true){ hideAccessHint(); ttSelected=route==='tt'||(route==='predictions'&&!push&&location.hash==='#tt');ttResultsOn=route==='resultstt'||(route==='results'&&!push&&location.hash==='#resultstt');hbSelected=route==='handball'||(route==='predictions'&&!push&&location.hash==='#handball');hbResultsOn=route==='resultshandball'||(route==='results'&&!push&&location.hash==='#resultshandball');if(route==='handball')route='predictions';if(route==='resultshandball'){route='results';hbResultsPage=0;}if(route==='tt')route='predictions';if(route==='resultstt'){route='results';ttResultsPage=0;} if(route!=='admin'&&state.route==='admin')document.querySelector('blinq-quotas')?.remove(); if(route==='top200')route='predictions'; if(!routeMeta[route]) route='predictions'; if(route==='results'&&!resultsAccessAllowed()){const source=document.querySelector('.reference-navigation [data-route="results"]')||document.querySelector('#mobileTabs [data-route="results"]')||document.body;const plan=firstResultsUnlockPlan(),name=lcopy('Results','Výsledky','Výsledky');if(plan)showAccessHint(source,plan,name,true);else showStatus(accessClosedText(name));if(['#results','#resultstt','#resultshandball'].includes(location.hash))history.replaceState(null,'','#predictions');route='predictions';} if(route==='admin'&&!isAdminAccount()) route='predictions'; document.body.classList.toggle('blinq-home',route==='predictions'); document.body.classList.toggle('blinq-admin',route==='admin'); document.body.classList.toggle('blinq-route',route!=='predictions'&&route!=='admin'); document.body.classList.toggle('blinq-compare',route==='compare'); const section=dashboardSectionKeys.includes(route)?dashboardSectionConfig(route):null; if(section&&route!=='predictions'&&route!=='results'&&elementAccess(section.sidebar_element)!=='active'&&state.route!=='admin'){const source=document.querySelector(`[data-route="${CSS.escape(route)}"]`)||document.body;showAccessHint(source,firstUnlockPlan(route,0,true),section.label||route,true);route='predictions';} if(route==='admin'&&state.previewPlan){state.previewPlan=null;refreshLevelPreview();} const routeChanged=state.route!==route;state.route=route;renderCookieConsent(false);if(routeChanged)state.page=0;const meta=routePresentationMeta(route); const overview=route==='predictions'; const routeHeading=$('routeHeading'); if(routeHeading) routeHeading.hidden=overview; const pageEyebrow=$('pageEyebrow'),pageSubtitle=$('pageSubtitle'); if(pageEyebrow){pageEyebrow.textContent=meta[0];pageEyebrow.hidden=route==='results'||route==='compare';} $('pageTitle').textContent=meta[1]; if(pageSubtitle){pageSubtitle.textContent=meta[2];pageSubtitle.hidden=route==='results'||route==='compare';} const topbar=document.querySelector('.dashboard-topbar'); if(topbar) topbar.classList.toggle('overview-mode',overview); $('predictionsView').hidden=!overview; $('routePanel').hidden=overview; const prepared=state._feedShellJustRendered===true;state._feedShellJustRendered=false; if(!prepared)renderNavigation(); if(overview){renderPredictions();if(!prepared)renderMarketSections();renderDailyHub();if(!prepared)renderDashboardResultsPreview();applyAccessStates();} else renderRoute(route); const hash=route==='results'&&ttResultsOn?'resultstt':hbResultsVisible()?'resultshandball':hbVisible()?'handball':route;if(push&&location.hash!==`#${hash}`) history.pushState(null,'',`#${hash}`); window.BlinqUI.routeChanged(route,push,ttSelected?'tt':hbVisible()?'handball':route); updateLanguageLinks(); document.title=hbResultsVisible()?lcopy('Handball results','Výsledky · Hádzaná','Výsledky · Házená')+' · BlinQ':hbVisible()?hbName()+' · BlinQ':ttResultsVisible()?lcopy('Table tennis results','Výsledky · Stolný tenis','Výsledky · Stolní tenis')+' · BlinQ':ttSelected?lcopy('Table tennis','Stolný tenis','Stolní tenis')+' · BlinQ':`${meta[1]} · BlinQ`; if(route!=='admin')translatePublicDom(document.body); }
 
   function metricCards(items){ return `<div class="metric-cards">${items.map(([label,value,note])=>`<div class="metric-card"><small>${escapeHtml(label)}</small><strong>${escapeHtml(value)}</strong><span>${escapeHtml(note||'')}</span></div>`).join('')}</div>`; }
   function issuedMarketPublications(row){
@@ -5339,13 +5340,11 @@
     if(String(plan||'').toLowerCase()==='admin')return true;
     return elementAccess('SIDEBAR_RESULTS',plan)==='active';
   }
-  function firstResultsUnlockPlan(){
-    for(const id of membershipHierarchy){if(state.ui?.plans?.[id]?.enabled!==false&&elementAccess('SIDEBAR_RESULTS',id)==='active')return id;}
-    return 'goat';
-  }
+  function firstResultsUnlockPlan(plan=accountPlan()){return higherUnlockPlan(resultsAccessAllowed,plan);}
   function resultsLockedCard(){
     if(resultsServerAccessMismatch())return `<div class="results-access-lock" role="status"><span aria-hidden="true">ℹ</span><div><strong>${escapeHtml(lcopy('Results temporarily unavailable','Výsledky sú dočasne nedostupné','Výsledky jsou dočasně nedostupné'))}</strong><p>${escapeHtml(lcopy('Access could not be verified. Try refreshing the page.','Prístup sa momentálne nepodarilo overiť. Skús obnoviť stránku.','Přístup nyní nelze ověřit. Zkus obnovit stránku.'))}</p></div></div>`;
     const minPlan=firstResultsUnlockPlan();
+    if(!minPlan)return lockedRouteHtml(lcopy('Results','Výsledky','Výsledky'),'');
     const required=String(upgradePlanLabel(minPlan)||minPlan).replace(/^BlinQ\s+/i,'').toUpperCase();
     return `<div class="results-access-lock" data-upgrade-plan="${escapeHtml(minPlan)}" data-upgrade-section="${escapeHtml(lcopy('Results','Výsledky','Výsledky'))}"><span aria-hidden="true">🔒</span><div><small>${escapeHtml(lcopy('LOCKED SECTION','UZAMKNUTÁ SEKCIA','UZAMČENÁ SEKCE'))}</small><strong>${escapeHtml(lcopy('Results','Výsledky','Výsledky'))}</strong><p>${escapeHtml(lcopy(`Available from ${required}`,`Dostupné od: ${required}`,`Dostupné od: ${required}`))}</p></div></div>`;
   }
@@ -13396,6 +13395,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       if(!e.target.closest('#profileShell'))closeProfileMenu();
       const dashboardToggle=e.target.closest('[data-dashboard-toggle]');if(dashboardToggle&&state.route==='predictions'){e.preventDefault();toggleDashboardSection(dashboardToggle.dataset.dashboardToggle);return;}
       const accessUpgrade=e.target.closest('#accessHintUpgrade');if(accessUpgrade){e.preventDefault();e.stopPropagation();upgradeReturnTargetOverride=accessHintTarget;showUpgradePrompt(accessUpgrade.dataset.upgradePlan||'elite',accessUpgrade.dataset.upgradeSection||'BlinQ',true);return;}
+      const closed=e.target.closest('[data-access-closed]');if(closed&&state.route!=='admin'){e.preventDefault();e.stopPropagation();showStatus(accessClosedText(closed.dataset.accessClosed));return;}
       const upgradeTarget=e.target.closest('[data-upgrade-plan]');
       const lockedResultsRoute=Boolean(upgradeTarget?.dataset?.uiElement==='SIDEBAR_RESULTS'&&upgradeTarget?.dataset?.route==='results');
       if(upgradeTarget&&state.route!=='admin'&&!lockedResultsRoute){e.preventDefault();e.stopPropagation();const plan=upgradeTarget.dataset.upgradePlan||'pro',section=upgradeTarget.dataset.upgradeSection||'this content';if(upgradeTarget.dataset.upgradeExplicit==='1')showUpgradePrompt(plan,section);else showAccessHint(upgradeTarget,plan,section,true);return;}

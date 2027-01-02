@@ -45,7 +45,7 @@ def test_locked_results_navigation_has_lock_and_click_stable_minimum_level_hint(
     assert "access-nav-locked" in APP
     assert "node.dataset.upgradeExplicit='1'" in APP
     assert "route==='results'&&!resultsAccessAllowed()" in APP
-    assert "showAccessHint(source,plan,lcopy('Results','Výsledky','Výsledky'),true)" in APP
+    assert "name=lcopy('Results','Výsledky','Výsledky');if(plan)showAccessHint(source,plan,name,true);else showStatus(accessClosedText(name));" in APP
     assert ".reference-navigation a.access-nav-locked" in CSS
 
 

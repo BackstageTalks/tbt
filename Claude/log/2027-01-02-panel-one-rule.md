@@ -9,3 +9,4 @@
 - **Risk:** presentation only; levels without access now see more padlocked icons. **Rollback:** revert the PR.
 
 - **Names (owner's request):** Admin card Zobrazenie is now Prístupy, Horný panel is Ikony v paneli, the switch Zamknúť is Zamknúť pozíciu. Only labels; keys and saved settings are the same.
+- **Upgrade target (Dot review):** the padlock offers the nearest higher level on sale that really opens the section. When no higher level does, there is a padlock without an offer and the click says the section is not available. Before, Silver without Results could be offered Bronze. The matrix test checks the exact target for every mix of open levels.
