@@ -37,7 +37,7 @@ def quality(ledger):
             if not isinstance(snap, dict):
                 reasons["invalid_snapshot"] += 1
                 continue
-            clock = snap.get("offer_clock") or {}
+            clock = pub.get("offer_clock") or {}
             start = _utc(snap.get("scheduled_at")) or _utc(clock.get("scheduled_at_confirmation"))
             current = _utc(record.get("scheduled_at"))
             try:

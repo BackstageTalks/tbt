@@ -2073,7 +2073,7 @@ def confirm_market_publications(ledger, deployed_feed, now=None, *, require_prep
                     and publication.get("market") == "match_winner"
                     and isinstance(publication.get("issued_snapshot"), dict)):
                 # Frozen only on first confirmation. Never infer the actual start from a plan.
-                publication["issued_snapshot"]["offer_clock"] = {
+                publication["offer_clock"] = {
                     "declared_day": publication.get("betting_day"),
                     "confirmation_day": _current_betting_day(now),
                     "scheduled_at_confirmation": scheduled_at.isoformat(),

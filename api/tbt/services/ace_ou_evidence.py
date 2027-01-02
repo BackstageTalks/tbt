@@ -134,5 +134,5 @@ def public_market_publication(publication):
     for key in ("prepared_snapshot", "issued_snapshot"):
         if isinstance(result.get(key), dict):
             result[key].pop(FIELD, None)
-            result[key].pop("offer_clock", None)
+    result.pop("offer_clock", None)
     return result
