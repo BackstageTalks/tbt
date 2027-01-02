@@ -14,8 +14,8 @@ def test_locked_access_uses_hint_and_explicit_upgrade_uses_dialog():
 
 def test_live_is_visible_but_uses_dynamic_minimum_level():
     app=(ROOT/'web'/'app.js').read_text(encoding='utf-8')
-    assert "shortcut.hidden=!eligible" in app
-    assert "shortcut.classList.toggle('is-access-locked',eligible&&!liveEligible)" in app
+    assert "shortcut.hidden=!shown" in app
+    assert "shortcut.classList.toggle('is-access-locked',shown&&!liveEligible)" in app
     assert 'shortcut.dataset.upgradePlan=liveMin' in app
     assert 'membershipAtLeast(plan,liveMin)' in app
 

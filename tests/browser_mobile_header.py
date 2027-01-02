@@ -325,7 +325,7 @@ def main():
                     live = page.locator('#insightShortcut')
                     assert live.get_attribute('data-upgrade-plan') == 'elite', width
                     assert 'is-access-locked' in (live.get_attribute('class') or ''), width
-                    assert live.is_hidden(), width  # no access, no icon in the strip; the logo menu keeps the padlock
+                    assert live.is_visible(), width  # shown by Admin without access: the icon keeps its padlock
                     if width == 390:
                         # Managed hero h2 children may carry independent font-size!important.
                         # Verify the real computed headline fits within the compact banner.
@@ -440,7 +440,7 @@ def main():
                 live=page.locator('#insightShortcut')
                 assert live.get_attribute('data-upgrade-plan')=='elite',(width,'LIVE minimum')
                 assert 'is-access-locked' in live.get_attribute('class'),(width,'LIVE access class')
-                assert live.is_hidden(),(width,'LIVE icon without access')
+                assert live.is_visible(),(width,'LIVE icon keeps its padlock without access')
                 # Real account access, not synthetic CSS: rookie has LIVE locked.
                 page.locator('.header-top > .brand').click()
                 assert page.locator('#bqm-dialog nav').get_by_role('button',name='Live radar 🔒',exact=True).is_visible(),(width,'LIVE menu access lock')

@@ -82,6 +82,15 @@ def check(browser, admin):
                 page.locator("[data-admin-panel=right][data-admin-panel-id=live][data-admin-panel-plan=elite]").evaluate("n=>n.click()")
                 rule = page.evaluate("splitTest.state.ui.dashboard.mobile_panel.elite")
                 assert rule == {"order": ["tennis", "upgrade", "live", "tt", "hb", "info", "projects", "results", "bracket", "compare"], "hidden": [], "locked": ["live"]}, rule
+                # Every level draws its list, notes and padlocks with the bindings of the separate module.
+                drawn = page.evaluate("""()=>{const s=splitTest.state,host=document.getElementById('routePanel'),out={};
+                    for(const plan of ['expired','rookie','pro','elite','legend','goat']){s.adminPlan=plan;splitTest.openAdmin(host);
+                        const shown=host.querySelector('[data-admin-panel-preview]')?.dataset.adminPanelPreview;
+                        if(shown!==plan)throw new Error(`Panel for ${plan} shows ${shown}`);
+                        out[plan]=[...host.querySelectorAll('[data-admin-panel-item]')].filter(n=>host.querySelector(`[data-admin-panel-icon="${n.dataset.adminPanelItem}"] .admin-panel-padlock`)).map(n=>n.querySelector('small').textContent);}
+                    s.adminPlan='elite';splitTest.openAdmin(host);return out;}""")
+                assert any(drawn.values()), drawn
+                assert all(text.startswith("So zámkom, ") for texts in drawn.values() for text in texts), drawn
             if tab == "ttkpi":
                 page.locator("[data-admin-tt=kpi-metric][data-admin-tt-index='3']").evaluate(
                     "n=>{n.value='units';n.dispatchEvent(new Event('change',{bubbles:true}));}")
