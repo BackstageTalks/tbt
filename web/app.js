@@ -1299,6 +1299,8 @@
   function configuredElementAccess(id, plan=accountPlan()){
     if(plan==='admin' && !state.previewPlan) return 'active';
     const value=String(elements()?.[id]?.access?.[plan]||'active').toLowerCase();
+    // Results are either open or padlocked. Whether their icon is shown is decided in Ikony v paneli only.
+    if(id==='SIDEBAR_RESULTS'&&value!=='active'&&accessStates.includes(value))return 'locked';
     return accessStates.includes(value)?value:'active';
   }
   function resultsServerAccessMismatch(plan=accountPlan()){
@@ -2290,19 +2292,22 @@
     const plan=accountPlan(),notificationCfg=notificationAudienceConfig(),liveMin=notificationCfg.live_min_level;
     const eligible=notificationCfg.enabled&&['rookie','pro','elite','legend','goat','admin'].includes(plan);
     const infoEligible=eligible;
+    // An expired account has no INFO and LIVE: both icons stay with a padlock and offer the lowest level.
+    const shown=eligible||notificationCfg.enabled&&plan==='expired'&&Boolean(state.previewPlan||state.feed?.account);
     const liveEligible=eligible&&membershipAtLeast(plan,liveMin);
     const liveAccessLabel=String(upgradePlanLabel(liveMin)||liveMin).replace(/^BlinQ\s+/i,'').toUpperCase();
-    bell.hidden=!eligible;
-    bell.classList.remove('is-access-locked');
+    bell.hidden=!shown;
+    bell.classList.toggle('is-access-locked',shown&&!eligible);
     delete bell.dataset.upgradePlan;delete bell.dataset.upgradeSection;bell.setAttribute('aria-label','BlinQ Info');
+    if(shown&&!eligible){bell.dataset.upgradePlan=membershipHierarchy.find(id=>state.ui?.plans?.[id]?.enabled!==false)||'rookie';bell.dataset.upgradeSection=panelLabel('info');bell.setAttribute('aria-label',`${panelLabel('info')} · ${accessHintDetails(bell.dataset.upgradePlan,'').title}`);}
     const radar=state.userLiveRadarStatus||{},watching=liveEligible&&Number(radar.candidates)>0,confirmed=liveEligible&&Number(radar.signals)>0;
     if(shortcut){
-      shortcut.hidden=!eligible;
+      shortcut.hidden=!shown;
       shortcut.classList.toggle('is-live-enabled',liveEligible);
       shortcut.classList.toggle('is-live-watching',watching&&!confirmed);
       shortcut.classList.toggle('is-live-confirmed',confirmed);
-      shortcut.classList.toggle('is-access-locked',eligible&&!liveEligible);
-      if(eligible&&!liveEligible){shortcut.dataset.upgradePlan=liveMin;shortcut.dataset.upgradeSection='Comeback LIVE';shortcut.setAttribute('aria-label',`Comeback LIVE · dostupné od ${liveAccessLabel}`);shortcut.title=lcopy(`Available from ${liveAccessLabel}`,`Dostupné od ${liveAccessLabel}`,`Dostupné od ${liveAccessLabel}`);}
+      shortcut.classList.toggle('is-access-locked',shown&&!liveEligible);
+      if(shown&&!liveEligible){shortcut.dataset.upgradePlan=liveMin;shortcut.dataset.upgradeSection='Comeback LIVE';shortcut.setAttribute('aria-label',`Comeback LIVE · dostupné od ${liveAccessLabel}`);shortcut.title=lcopy(`Available from ${liveAccessLabel}`,`Dostupné od ${liveAccessLabel}`,`Dostupné od ${liveAccessLabel}`);}
       else{delete shortcut.dataset.upgradePlan;delete shortcut.dataset.upgradeSection;shortcut.setAttribute('aria-label','Comeback LIVE Radar');shortcut.removeAttribute('title');}
       shortcut.setAttribute('aria-expanded',state.insightDrawerOpen&&state.insightChannel==='live'?'true':'false');
     }
@@ -6817,16 +6822,15 @@
   // What a level gets in the phone header: the draft icon rules under the access rules of the real header.
   // Access always wins and is set elsewhere; `place` names it.
   function adminPanelIcons(plan){
-    const {order,hidden,locked}=panelRule(plan),cfg=notificationAudienceConfig(),alerts=cfg.enabled&&membershipHierarchy.includes(plan);
+    const {order,hidden,locked}=panelRule(plan),cfg=notificationAudienceConfig();
     const closed=panelNoAccess(plan),place={live:'INFO & LIVE',tt:'karte Prístupy',hb:'karte Prístupy',results:'karte Prístupy',compare:'karte Prístupy',bracket:'karte Prístupy'};
     return order.map(id=>{
-      const blocked=(id==='live'||id==='info')&&!alerts?(cfg.enabled?'tento level nemá INFO a LIVE':'INFO a LIVE sú vypnuté')
+      const blocked=(id==='live'||id==='info')&&!cfg.enabled?'INFO a LIVE sú vypnuté'
         :id==='upgrade'&&plan==='goat'&&!safeExternalUrl(state.ui?.plans?.goat?.url||'')?'chýba platobný odkaz na predĺženie, doplň ho v Členstvách'
-        :id==='results'&&elements()?.SIDEBAR_RESULTS?.access?.[plan]==='hidden'?'Výsledky sú pre level skryté'
         :id==='hb'&&hbHub().enabled!==true?'zapni v Hádzaná karty':'';
       const where=place[id],shut=closed.includes(id),teaser=!blocked&&shut&&panelTeaser(id,{hidden,locked}),off=blocked||(shut&&!teaser?`bez prístupu, zapni v ${where}`:'');
       return {id,teaser,off:off||(hidden.includes(id)?'skryté v tomto nastavení':''),fixed:locked.includes(id),warn:Boolean(off)||teaser,
-        status:teaser?`So zámkom, ponúka upgrade. Prístup zapneš v ${where}`:off?`Nezobrazí sa: ${off}${shut&&!blocked?'. Zobraziť ju ukáže so zámkom':''}`
+        status:teaser?(membershipHierarchy.includes(plan)?`So zámkom, ponúka upgrade. Prístup zapneš v ${where}`:'So zámkom, ponúka upgrade'):off?`Nezobrazí sa: ${off}${shut&&!blocked?'. Zobraziť ju ukáže so zámkom':''}`
           :id==='projects'?'Vidí ju iba člen skupiny':id==='upgrade'&&plan==='goat'?'Ukáže sa ako Predĺžiť, doživotnému účtu sa nezobrazí':where?`Prístup zapnutý v ${where}`:'Bez obmedzenia prístupu'};
     });
   }
@@ -11354,7 +11358,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     // TT and handball are served to active members only, never to an expired or trial account.
     const member=membershipHierarchy.includes(plan)&&(state.previewPlan||plan!==accountPlan()||sportMember());
     const open={live:()=>membershipAtLeast(plan,notificationAudienceConfig().live_min_level),tt:()=>member&&ttPageOpen(plan),hb:()=>member&&hbPageOpen(plan),
-      results:()=>configuredElementAccess('SIDEBAR_RESULTS',plan)!=='hidden'&&resultsAccessAllowed(plan),compare:()=>comparatorPlanAllowed(plan),bracket:()=>bracketPageAllowed(plan)};
+      info:()=>membershipHierarchy.includes(plan),results:()=>resultsAccessAllowed(plan),compare:()=>comparatorPlanAllowed(plan),bracket:()=>bracketPageAllowed(plan)};
     return Object.keys(open).filter(id=>plan!=='admin'&&!open[id]());
   }
   // One rule for every icon: Zobraziť decides whether it is shown, access whether it opens or stays with its padlock
@@ -11553,7 +11557,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   let panelRailObserver=null,panelRailResize=null;
   // Icons this account cannot get at all: no access and no padlocked offer set by Admin.
   function panelAbsent(rule=panelRule()){
-    return state.feed?.account?panelNoAccess().filter(id=>!panelTeaser(id,rule)||id==='results'&&(resultsServerAccessMismatch()||configuredElementAccess('SIDEBAR_RESULTS')==='hidden')):[];
+    return state.feed?.account?panelNoAccess().filter(id=>!panelTeaser(id,rule)||id==='results'&&resultsServerAccessMismatch()):[];
   }
   function applyPanel(){
     const pref=panelPreference(),rail=$('headerIconRail'),rule=panelRule(),off=[...pref.hidden,...panelAbsent(rule)];

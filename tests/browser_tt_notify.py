@@ -245,7 +245,7 @@ def check_admin(browser, width):
     # The preview follows the access rules of the real header.
     page.evaluate("""()=>{const u=countTest.state.ui;u.notifications={enabled:true,live_min_level:'legend'};
       u.dashboard.tt_hub={...u.dashboard.tt_hub,access:{rookie:false}};u.dashboard.handball_hub={...u.dashboard.handball_hub,enabled:false};}""")
-    for plan, expected in dict(expired=['upgrade', 'tt'], rookie=['live', 'upgrade', 'tt', 'info'], pro=['live', 'upgrade', 'tt', 'info'],
+    for plan, expected in dict(expired=['live', 'upgrade', 'tt', 'info'], rookie=['live', 'upgrade', 'tt', 'info'], pro=['live', 'upgrade', 'tt', 'info'],
                                legend=['live', 'upgrade', 'tt', 'info'], goat=['live', 'tt', 'info']).items():
         level(plan)
         # Every level lists all ten icons; the ones after the quick icons follow the access rules too.
@@ -271,12 +271,12 @@ def check_admin(browser, width):
     cell('elite', 'lock', 'live').check()
     assert icons()[:2] == ['tennis', 'live'] and page.locator('[data-admin-panel-icon=live] .admin-panel-padlock').is_visible() and note('live').startswith('So zámkom, ponúka upgrade')
     cell('elite', 'show', 'live').uncheck()
-    # Results hidden for the level stay hidden in the header, so the preview shows no padlock either.
+    # Results carry a padlock like every other icon, also with the older stored value `hidden`.
     page.evaluate("()=>{const x=countTest.state.ui.elements.SIDEBAR_RESULTS.access;window.was=x.elite;x.elite='hidden';}")
-    cell('elite', 'lock', 'results').check()
-    assert 'results' not in icons() and note('results') == 'Nezobrazí sa: Výsledky sú pre level skryté', note('results')
+    level('elite')
+    assert 'results' in icons() and note('results') == 'So zámkom, ponúka upgrade. Prístup zapneš v karte Prístupy', note('results')
     page.evaluate("()=>{countTest.state.ui.elements.SIDEBAR_RESULTS.access.elite=window.was;}")
-    cell('elite', 'lock', 'results').uncheck()
+    level('elite')
     cell('elite', 'left', 'tt').click()
     assert page.evaluate("document.activeElement.dataset.adminPanel+document.activeElement.dataset.adminPanelId") == 'lefttt'
     for box in page.locator('[data-admin-panel-item] .admin-panel-move button').evaluate_all('n=>n.map(x=>{const r=x.getBoundingClientRect();return [r.width,r.height]})'):
@@ -487,15 +487,15 @@ def check_teaser(browser, width):
     # The published setting allows Results but the server does not yet: that is no reason to offer an upgrade.
     page.evaluate("()=>{countTest.state.ui.elements.SIDEBAR_RESULTS.access.rookie='active';countTest.state.feed.entitlements={results:false};repaint();}")
     assert not page.locator(nodes['results']).is_visible()
-    # Results hidden for the level stay hidden whatever the server flag says, in the strip and in the member's card.
-    for flag in (False, True):
-        for locked in (['results'], []):
-            page.evaluate("""([results,locked])=>{const s=countTest.state;s.ui.elements.SIDEBAR_RESULTS.access.rookie='hidden';s.feed.entitlements={results};
-              s.ui.dashboard.mobile_panel.rookie={...s.ui.dashboard.mobile_panel.rookie,locked:['upgrade',...locked]};repaint();}""", [flag, locked])
-            assert not page.locator(nodes['results']).is_visible(), (width, flag, locked)
-            page.evaluate("document.querySelector('#profileAccountLink').click()")
-            assert page.locator('#accountDialog [data-panel-item=results]').count() == 0, (width, flag, locked)
-            page.evaluate("document.querySelector('#accountDialog').close()")
+    # The older stored value `hidden` is only a level without access: padlock in the strip, a row in the member's card.
+    for locked in (['results'], []):
+        page.evaluate("""locked=>{const s=countTest.state;s.ui.elements.SIDEBAR_RESULTS.access.rookie='hidden';s.feed.entitlements={results:false};
+          s.ui.dashboard.mobile_panel.rookie={...s.ui.dashboard.mobile_panel.rookie,locked:['upgrade',...locked]};repaint();}""", locked)
+        teaser('results', nodes['results'], 'SILVER')
+        page.evaluate("document.querySelector('#accessHint').hidden=true")
+        page.evaluate("document.querySelector('#profileAccountLink').click()")
+        assert page.locator('#accountDialog [data-panel-item=results]').count() == 1, (width, locked)
+        page.evaluate("document.querySelector('#accountDialog').close()")
     page.evaluate("()=>{const s=countTest.state;delete s.feed.entitlements;s.ui.dashboard.mobile_panel.rookie=s.ui.dashboard.mobile_panel.expired;}")
     # Expired and trial accounts get the upgrade even where Bronze has access; the endpoints serve them nothing.
     page.evaluate("()=>{const d=countTest.state.ui.dashboard;d.tt_hub.access={};d.handball_hub.access={};d.bracket_page={};}")
