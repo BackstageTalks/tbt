@@ -807,6 +807,11 @@ def internal_issued_offer_authority(req):
                 # evidence that this day's market offer already went live.
                 prior_keys = set((prior or {}).get("keys") or [])
                 push_table = _reminder_table(offer_push.TABLE)
+                if offer_push.ace_intraday_enabled():
+                    keys = offer_push.stage_intraday_aces(
+                        push_table, day=verified["betting_day"],
+                        feed=visible_feed(deployed, now=projection_now),
+                        visible_keys=keys, prior=prior, now=now)
                 morning_done = offer_push.morning_staged(push_table, verified["betting_day"])
                 if keys and not morning_done and not offer_keys.intersection(prior_keys):
                     offer_push.stage(push_table,
@@ -4139,6 +4144,7 @@ def internal_offer_push_worker(req):
 
         return response(offer_push.drain(
             _reminder_table(offer_push.TABLE), now=now, serving_day=day, verified_visible_keys=keys,
+            verified_ace_keys=offer_push.current_ace_keys(feed, now=now),
             recipients=lambda: prefs.query_entities(query_filter="PartitionKey eq 'offer'"),
             recheck=recheck, send=offer_push.transport, clock=clock,
         ))
