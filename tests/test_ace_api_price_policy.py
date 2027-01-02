@@ -86,3 +86,27 @@ def test_late_sk_source_mark_actual_quote_only():
     a=sk_ace();b=ace(event_id='other');feed={'ace_picks':[a,b]}
     policy.mark_issued_sk_sources(feed)
     assert a['sk_books']==['t'] and 'sk_books' not in b
+
+def test_cushion_trial_explicit_and_only_with_sk_gate():
+    assert policy.minimum_cushion({})==1.5
+    assert policy.minimum_cushion({'TBT_ACES_SK_NO_CUSHION':'true'})==1.5
+    assert policy.minimum_cushion({'TBT_ACES_SK_ONLY':'true','TBT_ACES_SK_NO_CUSHION':'true'})==0.
+
+def test_no_cushion_actual_sk_line_threshold():
+    # Mean 10 / offered line 9.5: only 0.5 ace gap, actual P~56.6%.
+    e=event(lines=[dict(player=0,line=9.5,over=1.92,under=1.71,market_id='m')])
+    links=[(e,{0:0,1:1})]
+    old,_=sk.price_card(ace(),links,NOW,min_probability=.55)
+    sixty,_=sk.price_card(ace(),links,NOW,min_probability=.60,min_cushion=0.)
+    new,_=sk.price_card(ace(),links,NOW,min_probability=.55,min_cushion=0.)
+    assert old is None and sixty is None
+    assert new['market_line']==9.5 and new['ou_side']=='over'
+    assert .55<=new['model_probability']<.60
+    assert policy.filter_new_aces([new],[],NOW,min_probability=.55,min_cushion=1.5)[0]==[]
+    assert len(policy.filter_new_aces([new],[],NOW,min_probability=.55,min_cushion=0.)[0])==1
+
+def test_no_cushion_checks_all_actual_sk_lines_and_ignores_wrong_side():
+    e=event(lines=[dict(player=0,line=9.5,over=1.90,under=3.50,market_id='m1'),
+                   dict(player=0,line=8.5,over=1.91,under=2.90,market_id='m2')])
+    new,_=sk.price_card(ace(),[(e,{0:0,1:1})],NOW,min_probability=.55,min_cushion=0.)
+    assert new['market_line']==8.5 and new['ou_side']=='over' and new['odds']==1.91

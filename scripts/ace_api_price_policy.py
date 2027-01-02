@@ -55,11 +55,20 @@ def minimum_probability(env=None):
     return 0.55 if enabled(source) and str(source.get("TBT_ACES_SK_MIN55", "")).strip().lower() == "true" else 0.60
 
 
-def filter_new_aces(rows, issued_event_ids, now, *, min_probability=None):
+def minimum_cushion(env=None):
+    source = os.environ if env is None else env
+    # Separately reversible, owner-gated removal for actual SK player O/U only.
+    return 0.0 if enabled(source) and str(source.get("TBT_ACES_SK_NO_CUSHION", "")).strip().lower() == "true" else 1.5
+
+
+def filter_new_aces(rows, issued_event_ids, now, *, min_probability=None, min_cushion=None):
     """Only a genuine current Slovak O/U quote may issue a new player-total card."""
     from math import isfinite
     from tbt.services.projection_odds import _player_ou_probability
     minimum = minimum_probability() if min_probability is None else min_probability
+    cushion = minimum_cushion() if min_cushion is None else min_cushion
+    if cushion not in (0.0, 1.5):
+        raise ValueError("unsupported player Aces cushion")
     if minimum not in (0.55, 0.60):
         raise ValueError("unsupported player Aces probability floor")
     issued = {str(event_id) for event_id in issued_event_ids}
@@ -81,7 +90,7 @@ def filter_new_aces(rows, issued_event_ids, now, *, min_probability=None):
                 mean, line = float(row["projection"]), float(row["market_line"])
                 side = row["ou_side"]
                 if not (isfinite(mean) and mean >= 0 and isfinite(line)
-                        and abs(mean-line) >= 1.5-1e-9
+                        and abs(mean-line) >= cushion-1e-9
                         and ((side == "over" and line < mean) or (side == "under" and line > mean))):
                     raise ValueError("invalid model cushion/side")
                 over = _player_ou_probability(mean, "aces", line)

@@ -3193,7 +3193,8 @@ def main():
                     lambda rows: select_ace_picks(
                         matches, rows, now=selection_now, per_market_limit=20, total_limit=40, target_count=20,
                         allow_local_aces_fallback=True)[0],
-                    sk_now, ace_min_probability=ace_api_price_policy.minimum_probability())
+                    sk_now, ace_min_probability=ace_api_price_policy.minimum_probability(),
+                    ace_min_cushion=ace_api_price_policy.minimum_cushion())
                 ace_winner_picks, sk_report["most_aces"] = price_most_aces(ace_winner_picks, sk_links, sk_now)
             except Exception as exc:
                 sk_report["aces_double_faults"] = {"status": "unavailable:" + type(exc).__name__}
