@@ -17,6 +17,10 @@ on:
         description: Owner-requested daytime block of missing history days (lane auto)
         type: boolean
         default: false
+      target_model_only:
+        description: Only missing 2020+ classified ATP/WTA/Challenger model stats (no ITF/calendar)
+        type: boolean
+        default: false
       night_followup_claim:
         description: Internal guarded night wrapper claim; leave blank for ordinary jobs
         type: string
@@ -55,7 +59,7 @@ jobs:
           event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
           manual = os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch"
           data = event.get("inputs" if manual else "client_payload") or {}
-          if not isinstance(data, dict) or set(data) - {"lane", "max_requests", "dry_run", "backfill_now", "night_followup_claim"} or data.get("night_followup_claim"):
+          if not isinstance(data, dict) or set(data) - {"lane", "max_requests", "dry_run", "backfill_now", "night_followup_claim", "target_model_only"} or data.get("night_followup_claim") or data.get("target_model_only") not in (None, False, "false", ""):
               raise SystemExit("Invalid cdb-fill input names")
           lane = data.get("lane", "atp_wta")
           cap = data.get("max_requests", 1000)
@@ -127,6 +131,7 @@ jobs:
       TBT_DATA_REPOSITORY: BackstageTalks/tbt-data
       BLINQ_CDB_FILL_AUTO: '1'
       BLINQ_CDB_TARGET_REGULAR_FIRST: ${{ vars.BLINQ_CDB_TARGET_REGULAR_FIRST }}
+      BLINQ_CDB_TARGET_MODEL_ONLY: ${{ inputs.target_model_only && 'true' || 'false' }}
       CDB_API_PRO_YIELD_DISABLED: ${{ vars.CDB_API_PRO_YIELD_DISABLED }}
       BLINQ_HISTORY_BACKFILL_NOW: ${{ inputs.backfill_now && 'true' || 'false' }}
       BLINQ_SHARED_API_BUDGET_URL: ${{ vars.BLINQ_API_BUDGET_RESERVE_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net/api/v1/internal/api-budget/reserve' }}
@@ -156,6 +161,9 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$MAX_REQUESTS" =~ ^[1-9][0-9]{0,3}$ && "$MAX_REQUESTS" -le 3000 ]]
+          if [[ "$BLINQ_CDB_TARGET_MODEL_ONLY" == "true" ]]; then
+            [[ -z "$NIGHT_FOLLOWUP_CLAIM" && "$BLINQ_HISTORY_BACKFILL_NOW" == "false" ]]
+          fi
           python - <<'PY'
           import json, os, subprocess
           from datetime import datetime, timezone
@@ -279,7 +287,7 @@ jobs:
           python scripts/verify_targeted_statistics.py --data-repository "$TBT_DATA_REPOSITORY"
           root=.cache/tbt/history
           jq -s --argjson opening "$opening" '.[0] + {opening_budget: $opening, persisted_new_values_by_field: .[1].persisted_new_values_by_field}' "$root/download_report.json" "$root/statistics_readback.json" > "$root/summary.json"
-          jq '{lane,api_pro: (.api_pro | del(.events)),cooldown_held,calendar_trial_days,eligible_queue_empty,statistics_queue_termination,empty_events_deferred,empty_events_asked_last,empty_events_completed,empty_events_deferred_yielded,empty_events_probe_yielded,empty_events_recovered_yielded,empty_events_paid_requests,empty_events_not_asked,empty_events_not_asked_complete,closeout_calendar_fallback,closeout_calendar_call_cap,backfill_days,backfill_new_matches,backfill_legacy_twins_skipped,backfill_legacy_links,backfill_review,rescan_days,rescan_filled,rescan_unknown,rescan_requests,backfill_requests,opening_budget,budget_stopped,reserved_calls,used_calls,day_remaining_at_last_observation,persisted_new_values_by_field,empty_statistics,collection_error}' "$root/summary.json" >> "$GITHUB_STEP_SUMMARY"
+          jq '{lane,statistics_target_model_only,statistics_target_model_candidate_rows,statistics_target_regular_floor,api_pro: (.api_pro | del(.events)),cooldown_held,calendar_trial_days,eligible_queue_empty,statistics_queue_termination,empty_events_deferred,empty_events_asked_last,empty_events_completed,empty_events_deferred_yielded,empty_events_probe_yielded,empty_events_recovered_yielded,empty_events_paid_requests,empty_events_not_asked,empty_events_not_asked_complete,closeout_calendar_fallback,closeout_calendar_call_cap,backfill_days,backfill_new_matches,backfill_legacy_twins_skipped,backfill_legacy_links,backfill_review,rescan_days,rescan_filled,rescan_unknown,rescan_requests,backfill_requests,opening_budget,budget_stopped,reserved_calls,used_calls,day_remaining_at_last_observation,persisted_new_values_by_field,empty_statistics,collection_error}' "$root/summary.json" >> "$GITHUB_STEP_SUMMARY"
           tag="blinq-cdb-fill-auto-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           gh release create "$tag" "$root/statistics_readback.json" "$root/download_report.json" "$root/summary.json" -R "$TBT_DATA_REPOSITORY" --target main --prerelease --title "CDB fill verified statistics" --notes "Exact remote partition readback and repeat NULL-only delta."
           gh api "repos/$TBT_DATA_REPOSITORY/releases/tags/$tag" --jq .immutable | grep -Fx true
@@ -303,7 +311,7 @@ jobs:
         run: python scripts/api_usage_report.py
       - name: Check for a verified night calendar gain
         id: continue_plan
-        if: success() && steps.collect.outputs.verified == 'true' && steps.plan.outputs.eligible == 'true' && !inputs.night_followup_claim && !inputs.backfill_now && github.run_attempt == '1'
+        if: success() && steps.collect.outputs.verified == 'true' && steps.plan.outputs.eligible == 'true' && !inputs.night_followup_claim && !inputs.backfill_now && !inputs.target_model_only && github.run_attempt == '1'
         env:
           CREATED: ${{ steps.plan.outputs.created }}
         run: |

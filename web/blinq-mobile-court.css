@@ -224,3 +224,30 @@
   }
 
 }
+
+/* PROJEKCIA row of aces, double faults, games and sets: one line on the card's own left edge,
+   its label in the style of the label above the pick. */
+@media(max-width:760px) {
+  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin)
+  #dailyHub:is([data-tab="ace"],[data-tab="ace_winner"],[data-tab="double_faults"],[data-tab="games"],[data-tab="sets"]) .daily-hub-table tbody tr:not(.hub-row-locked)[data-hub-market] > td:nth-child(7) {
+    display:flex !important; align-items:baseline !important; justify-content:flex-start !important; gap:8px !important;
+    min-height:0 !important; padding:8px 0 2px !important;
+  }
+  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin)
+  #dailyHub:is([data-tab="ace"],[data-tab="ace_winner"],[data-tab="double_faults"],[data-tab="games"],[data-tab="sets"]) .daily-hub-table tbody tr:not(.hub-row-locked)[data-hub-market] > td:nth-child(7)::before {
+    margin:0 !important; flex:0 0 auto !important; white-space:nowrap !important;
+    font-size:9px !important; font-weight:600 !important; line-height:1.2 !important; letter-spacing:.04em !important; color:#8fa79b !important;
+  }
+  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin)
+  #dailyHub:is([data-tab="ace"],[data-tab="ace_winner"],[data-tab="double_faults"],[data-tab="games"],[data-tab="sets"]) .daily-hub-table tbody tr:not(.hub-row-locked)[data-hub-market] > td:nth-child(7) .hub-number-stack {
+    display:inline-flex !important; margin:0 !important; padding:0 !important; min-width:0 !important;
+  }
+  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin)
+  #dailyHub:is([data-tab="ace"],[data-tab="ace_winner"],[data-tab="double_faults"],[data-tab="games"],[data-tab="sets"]) .daily-hub-table tbody tr:not(.hub-row-locked)[data-hub-market] > td:nth-child(7) .hub-number-stack strong {
+    font-size:14px !important; font-weight:700 !important; line-height:1.2 !important; letter-spacing:0 !important; font-variant-numeric:tabular-nums !important;
+  }
+  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin)
+  #dailyHub:is([data-tab="ace"],[data-tab="ace_winner"],[data-tab="double_faults"],[data-tab="games"],[data-tab="sets"]) .daily-hub-table tbody tr:not(.hub-row-locked)[data-hub-market] > td:nth-child(7) .hub-number-stack small {
+    display:none !important;
+  }
+}

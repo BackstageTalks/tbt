@@ -10,6 +10,7 @@ from scripts.itf_enrichment_budget import ItfEnrichmentBudget, ItfEnrichmentCapR
 from tbt.providers.budget import RequestBudgetExceeded
 from tbt.tour_scope import match_is_itf_like
 import pytest
+from scripts.download_tennis_history import critical_model_target
 
 # The downloader is executed as a script in production (scripts/ on sys.path).
 # The fixture executes the exact block and mocks the surrounding I/O.
@@ -46,7 +47,7 @@ def exact_order(rows, stored, instant):
     namespace = dict(os=os, EmptyEventOrder=EmptyEventOrder,
                      selected_priority_year=selected_priority_year,
                      statistics_candidates=rows, matches=stored, clock=instant,
-                     provider_history_phase=qm.history_window)
+                     provider_history_phase=qm.history_window, target_model_only=False)
     exec(order_source, namespace)
     return namespace["paid_statistics"]
 
@@ -58,7 +59,7 @@ miss={'reason':'empty_whole_match_statistics','status':'unavailable'}
 witness=[row(-1,miss),row(-2,miss),row(-3,miss)]
 class Provider:
  def __init__(self):self.request_count=0;self.request_limit=3000;self._shared_reservation=SimpleNamespace(last_budget={'global_remaining':4000})
-def run(rows,utc='2026-12-25T20:30:00+00:00',confirmed=True,explicit=False,night=False,cap_error=False,checkpoint_error=False,remaining=4000,itf_denied=False,stored=None,allocation=3000,start_requests=0,itf_cap=3000,deadline_after=None):
+def run(rows,utc='2026-12-25T20:30:00+00:00',confirmed=True,explicit=False,night=False,cap_error=False,checkpoint_error=False,remaining=4000,itf_denied=False,stored=None,allocation=3000,start_requests=0,itf_cap=3000,deadline_after=None,target_model_only=False):
  instant=datetime.fromisoformat(utc)
  class Clock(datetime):
   @classmethod
@@ -86,7 +87,7 @@ def run(rows,utc='2026-12-25T20:30:00+00:00',confirmed=True,explicit=False,night
   environment.setenv('BLINQ_API_AUTOFILL_STOP_AT_UTC', qm.daytime_history_cutoff(instant).isoformat())
   environment.setenv('BLINQ_CDB_FILL_MORNING_CONFIRMED', 'true' if confirmed else 'false')
   order=exact_order(rows,witness if stored is None else stored,instant)
-  g=dict(globals(),auto=True,report=Counter(),empty_events=order,paid_statistics=order,allocation=allocation,remaining=remaining,backfill_due=explicit or night,phases={'night','day'} if explicit else {'night'},REQUEST_RESERVE=600,itf_denied=itf_denied,itf_run_cap_deferred=False,daytime_itf_probe=None,statistics_adaptive_queue=None,processed=0,provider=provider,enricher=SimpleNamespace(enrich=enrich),itf_budget=ItfEnrichmentBudget(itf_cap),endpoint_calls=lambda *a:0,STATS='x',deferred_started=0,deferred_processed=0,deferred_paid_requests=0,_only_itf_denied=lambda *a:False,historical_key=None,args=SimpleNamespace(targeted_statistics=True),value_change=None,statistics_value_change=val,expected_per_set={},expected_statistics={},statistics_value=Counter(),statistics_segments={},statistics_unavailable_reasons=Counter(),_record_targeted_statistics_outcome=lambda *a:None,statistics_changed_years=set(),pending_years=set(),changed=set(),checkpoint=checkpoint,hourly_phase=None,statistics_coverage_circuit=None,provider_history_phase=qm.history_window,datetime=Clock,timezone=timezone,block=[1],statistics_queue_checkpointed=False,asked=asked)
+  g=dict(globals(),auto=True,target_model_only=target_model_only,critical_model_target=critical_model_target,report=Counter(),empty_events=order,paid_statistics=order,allocation=allocation,remaining=remaining,backfill_due=explicit or night,phases={'night','day'} if explicit else {'night'},REQUEST_RESERVE=600,itf_denied=itf_denied,itf_run_cap_deferred=False,daytime_itf_probe=None,statistics_adaptive_queue=None,processed=0,provider=provider,enricher=SimpleNamespace(enrich=enrich),itf_budget=ItfEnrichmentBudget(itf_cap),endpoint_calls=lambda *a:0,STATS='x',deferred_started=0,deferred_processed=0,deferred_paid_requests=0,_only_itf_denied=lambda *a:False,historical_key=None,args=SimpleNamespace(targeted_statistics=True),value_change=None,statistics_value_change=val,expected_per_set={},expected_statistics={},statistics_value=Counter(),statistics_segments={},statistics_unavailable_reasons=Counter(),_record_targeted_statistics_outcome=lambda *a:None,statistics_changed_years=set(),pending_years=set(),changed=set(),checkpoint=checkpoint,hourly_phase=None,statistics_coverage_circuit=None,provider_history_phase=qm.history_window,datetime=Clock,timezone=timezone,block=[1],statistics_queue_checkpointed=False,asked=asked)
   try:exec(source,g)
   except (RequestBudgetExceeded,RuntimeError) as e:g['error']=type(e).__name__;g['error_message']=str(e)
  return g
@@ -281,3 +282,28 @@ def test_exact_target_order_opt_in_isolated_from_explicit_backfill_and_child(mon
     monkeypatch.delenv("BLINQ_HISTORY_BACKFILL_NOW")
     monkeypatch.setenv("NIGHT_FOLLOWUP_CLAIM","child")
     assert exact_order([],[],instant).target_regular_floor is None
+
+def test_critical_target_only_never_spends_on_calendar_or_old_itf(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]/'scripts'))
+    monkeypatch.delenv("NIGHT_FOLLOWUP_CLAIM", raising=False)
+    target = row(1,event='fresh',outcome='gain',year=2021)
+    assert critical_model_target(target)
+    assert not critical_model_target(row(2,year=2019))
+    assert not critical_model_target(row(3,itf=True))
+    unknown = row(4); unknown.tournament_level = 'unknown'
+    assert not critical_model_target(unknown)
+    double = row(5); double.tournament = 'Challenger Doubles'
+    assert not critical_model_target(double)
+    from tbt.services.statistics_gapfill import MODEL_INPUT_FIELDS, BREAK_POINT_FIELDS
+    target.stats = {k: 0 for k in MODEL_INPUT_FIELDS if k not in BREAK_POINT_FIELDS}
+    assert not critical_model_target(target)  # BP-only and archive-only gaps do not qualify
+    target.stats = {}
+    g = run([target],night=True,utc='2026-12-26T02:05:00+00:00',target_model_only=True)
+    assert g['asked'] == ['1']
+    assert not g['backfill_due'] and not g['report']['closeout_calendar_fallback']
+    g = run([],night=True,utc='2026-12-26T02:05:00+00:00',target_model_only=True)
+    assert g['provider'].request_count == 0 and not g['backfill_due']
+    g = run([],target_model_only=True)
+    assert not g['report']['closeout_calendar_fallback']
+    g = run([row(99,year=2019,event='fresh')],target_model_only=True)
+    assert g['error'] == 'RuntimeError' and not g['asked']

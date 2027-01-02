@@ -3703,7 +3703,7 @@
     if(sourceTab==='games'||sourceTab==='sets'){
       const confidence=Number(row?.projection_confidence),rawProjection=Number(row?.projection),projection=sourceTab==='sets'?setsTotalProjectionValue(row):rawProjection,pick=projectionPickText(row,sourceTab);
       const projectionText=Number.isFinite(projection)?(sourceTab==='sets'?projection.toFixed(2):projection.toFixed(1)):'—';
-      const projectionUnit=sourceTab==='sets'?lcopy('predicted sets','predikcia setov','predikce setů'):lcopy('predicted games','predikcia gemov','predikce gemů');
+      const projectionUnit=lcopy('projection','projekcia','projekce');
       const oddsHtml=projectionOddsHtml(row);
       if(tab==='see_all'){
         return `<tr${rowClass} data-hub-event="${key}" data-hub-market="${escapeHtml(sourceTab)}">${leading}<td class="hub-pick">${hubPredictionHtml(sourceTab,pick,lcopy('Model prediction','Modelová predikcia','Modelová predikce'))}</td><td class="hub-odds hub-number-cell">${oddsHtml}</td><td class="hub-seeall-model-cell">${hubSeeAllProjectionHtml(projectionText,projectionUnit,confidence,row)}</td><td class="hub-action-cell hub-optional-action"><button class="hub-detail hub-projection-detail" type="button" data-sg-projection aria-label="${escapeHtml(lcopy('Projection details','Detail predikcie','Detail predikce'))}">${escapeHtml(lcopy('Detail','Detail','Detail'))}</button></td></tr>`;
