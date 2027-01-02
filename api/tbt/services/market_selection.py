@@ -1650,7 +1650,9 @@ def select_market_sections(
     if not blend_top:
         top_qualified = emergency_fill(
             top_qualified,
-            [card for card in top_emergency_pool if _selection_identity(card) not in value_ids],
+            # The public board hides TOP below the floor; never issue a pick members cannot see.
+            [card for card in top_emergency_pool if _selection_identity(card) not in value_ids
+             and (_number(card.get("probability")) or 0.0) + 1e-12 >= PUBLICATION_MIN_PROBABILITY],
             minimum=_top_min, identity=_selection_identity, rank_key=rank,
         )
 
