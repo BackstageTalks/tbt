@@ -1,5 +1,6 @@
 """Opt-in free-key collection for tennis; no provider call without durable reservation."""
 from datetime import timedelta, timezone
+from calendar import monthrange
 from urllib.error import HTTPError, URLError
 import os
 import time
@@ -70,6 +71,9 @@ def collect(state, now, get, pause=time.sleep, clock=None, env=None):
 
     env = os.environ if env is None else env
     books, page_cap = settings(env)
+    intraday = env.get("TBT_PULSE_INTRADAY_DEDICATED") == "true"
+    if intraday and (not enabled(env) or books != ("tipsport",) or page_cap != 1):
+        raise ValueError("Intraday requires dedicated free Tipsport first-page mode")
     values, aliases = credentials(env)
     utc = now.astimezone(timezone.utc)
     month = utc.strftime("%Y-%m")
@@ -82,7 +86,7 @@ def collect(state, now, get, pause=time.sleep, clock=None, env=None):
     calls, successful, last = {}, {}, {}
     refused_slots = set()
     for book in books:
-        slot = SLOTS[book] if values[SLOTS[book]] else KEY
+        slot = SLOTS[book] if intraday or values[SLOTS[book]] else KEY
         slot_for[book] = slot
         calls.setdefault(slot, 0)
         successful.setdefault(slot, 0)
@@ -97,24 +101,47 @@ def collect(state, now, get, pause=time.sleep, clock=None, env=None):
 
     def read(book, page):
         slot = slot_for[book]
-        for attempt in range(2):
+        for attempt in range(1 if intraday else 2):
             if slot in refused_slots:
                 report[book]["status"] = "key_refused"
                 return None
-            if _used(state, slot, month) >= LIMIT:
+            remaining = LIMIT - _used(state, slot, month)
+            if remaining <= 0:
                 report[book]["status"] = "month_cap"
                 return None
+            if intraday:
+                # Eight attempts = four pages with one retry per future morning.
+                # The scheduled path never consumes that reserve or a fallback key.
+                mornings = monthrange(utc.year, utc.month)[1] - utc.day
+                if remaining <= 8 * mornings:
+                    report[book]["status"] = "morning_reserved"
+                    return None
+                all_claims = state.data.get("intraday_claims", {})
+                if not isinstance(all_claims, dict):
+                    raise ValueError("Invalid intraday claims")
+                day = utc.date().isoformat()
+                claims = all_claims.get(day, [])
+                if (not isinstance(claims, list) or len(set(claims)) != len(claims)
+                        or any(type(h) is not int or not 0 <= h < 24 for h in claims)):
+                    raise ValueError("Invalid intraday slots")
+                if utc.hour in claims or len(claims) >= 4:
+                    report[book]["status"] = "intraday_cap"
+                    return None
             if book in last and (delay := sk.GAP - (time.monotonic() - last[book])) > 0:
                 pause(delay)
             current = clock().astimezone(timezone.utc)
-            if current.strftime("%Y-%m") != month:
+            if current.strftime("%Y-%m") != month or (intraday and (current.date(), current.hour) != (utc.date(), utc.hour)):
                 report[book]["status"] = "period_changed"
                 return None
             counter = state.data.setdefault("free_usage", {}).setdefault(slot, {})
             counter[month] = counter.get(month, 0) + 1
+            if intraday:
+                state.data["intraday_claims"] = {d: hs for d, hs in all_claims.items() if d.startswith(month)}
+                state.data["intraday_claims"][day] = [*claims, utc.hour]
             state.save()  # CAS before each HTTP attempt; a crash keeps the reservation spent.
             # Do not transmit a request charged against a different UTC month after a slow CAS.
-            if clock().astimezone(timezone.utc).strftime("%Y-%m") != month:
+            charged_at = clock().astimezone(timezone.utc)
+            if charged_at.strftime("%Y-%m") != month or (intraday and (charged_at.date(), charged_at.hour) != (utc.date(), utc.hour)):
                 report[book]["status"] = "period_changed"
                 return None
             calls[slot] += 1
