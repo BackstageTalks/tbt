@@ -109,16 +109,15 @@ def test_emergency_fill_off_by_default():
     assert _ids(result) == []
 
 
-def test_emergency_fill_requires_flag_and_market_agreement(monkeypatch):
+def test_emergency_fill_stays_above_the_public_floor(monkeypatch):
     monkeypatch.setenv(mar.ENV_FILL, "true")
     choices = [row("a", .70, 1.60, 2.40),
                row("c", .58, 1.70, 2.20),
                row("d", .56, 1.80, 2.10)]
     res = select_market_sections(copy.deepcopy(choices), top_limit=3)
-    assert _ids(res)[0] == "a" and len(_ids(res)) == 3
+    assert _ids(res) == ["a"]
     tiers = {c["event_id"]: c["selection_tier"] for c in res["top_daily_picks"]}
     assert tiers["a"] == "sports_0.60"
-    assert tiers["c"] == "emergency_fill" and tiers["d"] == "emergency_fill"
 
 
 def test_emergency_fill_never_adds_opposite_market_favorite(monkeypatch):

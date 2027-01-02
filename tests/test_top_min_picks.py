@@ -66,18 +66,17 @@ def test_min_picks_alone_does_not_add_tips_but_reports_shortfall(monkeypatch):
     assert _find(result['market_selection'], 'top_daily_shortfall') == 3
 
 
-def test_min_picks_with_emergency_fill_reaches_five_without_relaxing_hard_guards(monkeypatch):
+def test_emergency_fill_never_issues_a_pick_the_board_hides(monkeypatch):
     monkeypatch.setenv(mar.ENV_TOP_MIN_PICKS, '5')
     monkeypatch.setenv(mar.ENV_FILL, '1')
     monkeypatch.setenv(mar.ENV_RANK, 'market_anchored')
     result = select_market_sections(copy.deepcopy(_slate()))
     ids = _ids(result)
-    assert len(ids) == 5 and len(set(ids)) == 5
-    assert {'n1', 'n2'} <= set(ids)
+    assert set(ids) == {'n1', 'n2', 't1'}                     # below .60 the public board hides TOP
     assert 't2' not in ids                                     # surface history < 3 stays out
     tiers = {c['event_id']: c['selection_tier'] for c in result['top_daily_picks']}
     assert tiers['n1'] != mar.EMERGENCY_TIER and tiers['n2'] != mar.EMERGENCY_TIER
-    assert sum(t == mar.EMERGENCY_TIER for t in tiers.values()) == 3
+    assert sum(t == mar.EMERGENCY_TIER for t in tiers.values()) == 1
     assert all(c['odds'] >= 1.5 for c in result['top_daily_picks'])
 
 
