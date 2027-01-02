@@ -54,7 +54,7 @@ def test_sk_different_line_uses_sk_probability_not_api():
     assert cards[0]['model_probability']!=round(_player_ou_probability(10,'aces',7.5),4)
 
 @pytest.mark.parametrize('updates',[{'odds_market_id':''},{'odds_scheduled_at':'2027-01-02T07:50:00+00:00'},
-    {'odds_scheduled_at':'2027-01-02T10:00:00+00:00'},{'captured_at':'2027-01-01T23:00:00+00:00'},
+    {'odds_scheduled_at':'2027-01-02T15:30:00+00:00'},{'captured_at':'2027-01-01T23:00:00+00:00'},
     {'scheduled_at':'2027-01-02T07:59:59+00:00'},{'odds':2.0},{'selection_id':'bad'},
     {'market_line':9.5},{'ou_side':'under'},{'odds':1.4}])
 def test_bad_sk_evidence_fails_closed(updates):

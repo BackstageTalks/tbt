@@ -189,7 +189,8 @@ def _ace_details(row, *, now):
             or not captured <= observed <= now < min(start, provider_start)
             or now - observed > MAX_AGE
             or min(start, provider_start) <= now + ACE_MIN_LEAD
-            or abs(start - provider_start) > timedelta(minutes=30)
+            # Tipsport lists a whole round at one hour, see START_TOLERANCE in scripts/pulse_sk_offer.py.
+            or abs(start - provider_start) > (timedelta(hours=6) if source == "pulse_sk" else timedelta(minutes=30))
             or betting_day(observed) != betting_day(now)
             or betting_day(start) != betting_day(now)
             or row.get("price_status") != "priced_projection"

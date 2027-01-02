@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 import os
 
 from ace_working_odds import verified_ace_odds
+from pulse_sk_offer import START_TOLERANCE
 from tbt.services.projection_odds import _is_dfs_book
 
 
@@ -46,7 +47,7 @@ def _valid_quote(row, now, allowed):
         provider_start = _stamp(row.get("odds_scheduled_at"))
         return bool(provider_start and captured < provider_start and now < provider_start
                     and now-captured <= timedelta(hours=8)
-                    and abs(provider_start-scheduled) <= timedelta(minutes=30))
+                    and abs(provider_start-scheduled) <= (START_TOLERANCE if source == "pulse_sk" else timedelta(minutes=30)))
     return True
 
 

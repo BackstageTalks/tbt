@@ -403,3 +403,53 @@ def test_collector_records_each_response_after_book_pause_for_bracket_retry(monk
     assert fresh["source_updated_at"] == (NOW + timedelta(seconds=60)).isoformat()
     assert add_slovak([(row, record)], [fresh], NOW + timedelta(minutes=5)) == 1
     assert record["prematch_quote"]["odds_price_at"] == fresh["source_updated_at"]
+
+
+def fixture(one, two, start="2026-11-30T12:00:00+00:00", ident="m"):
+    return {"event_id": ident, "scheduled_at": start, "player1": {"id": ident + "1", "name": one},
+            "player2": {"id": ident + "2", "name": two}}
+
+
+@pytest.mark.parametrize("home,away,one,two,start", [
+    ("Gauff Cori", "Putintseva Yulia", "Coco Gauff", "Yulia Putintseva", START),
+    ("Shevchenko Alexander", "Shelton Ben", "Aleksandr Shevchenko", "Ben Shelton", START),
+    ("Tirante T.A.", "De Minaur A.", "Thiago Agustin Tirante", "Alex de Minaur", "2026-11-30T11:00:00Z"),
+    ("Dedura-Palomero Diego", "Faria Jaime", "Diego Dedura", "Jaime Faria", "2026-11-30T08:00:00Z"),
+    ("Popyrin Al.", "Fritz T.", "Alexei Popyrin", "Taylor Fritz", START),
+    ("Zhang Shuai", "Yaneva E.", "Shuai Zhang", "Elizara Yaneva", START),
+    ("Diaz Acosta F.", "Mannarino A.", "Facundo Diaz Acosta", "Adrian Mannarino", START),
+])
+def test_ace_match_accepts_bookmaker_spelling_and_round_start(home, away, one, two, start):
+    rows = offer(event(market(), home=home, away=away, startTime=start), book="tipsport")
+    for row, order in ((fixture(one, two), {0: 0, 1: 1}), (fixture(two, one), {0: 1, 1: 0})):
+        assert sk.match_ace_events(rows, [row])["m"][0][1] == order
+
+
+@pytest.mark.parametrize("home,away,one,two,start", [
+    ("Zverev M.", "Shelton B.", "Alexander Zverev", "Ben Shelton", START),  # the brother
+    ("Gauff Cori", "Putintseva Yana", "Coco Gauff", "Yulia Putintseva", START),  # two uncertain players
+    ("Gauff", "Putintseva Yulia", "Coco Gauff", "Yulia Putintseva", START),  # no given name
+    ("Cerundolo F.", "Cerundolo F.", "Francisco Cerundolo", "Facundo Cerundolo", START),
+    ("Gauff Cori", "Putintseva Yulia", "Coco Gauff", "Yulia Putintseva", "2026-11-30T18:30:00Z"),
+    ("Minaur A.", "Fritz T.", "Taylor Fritz", "Alexei Popyrin", START),
+])
+def test_ace_match_refuses_other_people_and_other_days(home, away, one, two, start):
+    rows = offer(event(market(), home=home, away=away, startTime=start))
+    assert sk.match_ace_events(rows, [fixture(one, two)]) == {}
+
+
+def test_ace_match_refuses_two_candidates():
+    rows = offer(event(market(), home="Gauff Cori", away="Putintseva Yulia"))
+    twice = [fixture("Coco Gauff", "Yulia Putintseva", ident=key) for key in ("a", "b")]
+    assert sk.match_ace_events(rows, twice) == {}
+
+
+def test_round_start_price_passes_the_publication_guard():
+    import ace_api_price_policy as policy
+    rows = offer(event(market(line=8.5), startTime="2026-11-30T11:00:00Z"), book="tipsport")
+    cards, _ = sk.apply_offer([], sk.match_ace_events(rows, [model()]), [model()], lambda found: found, NOW,
+                              ace_min_probability=.55, ace_min_cushion=0.)
+    kept, _ = policy.filter_new_aces(cards, [], NOW, min_probability=.55, min_cushion=0.)
+    assert len(kept) == 1 and kept[0]["ou_side"] == "over"
+    started = datetime(2026, 11, 30, 11, 30, tzinfo=timezone.utc)  # the bookmaker's own start has passed
+    assert policy.filter_new_aces(cards, [], started, min_probability=.55, min_cushion=0.)[0] == []

@@ -27,6 +27,7 @@ GAP = 61  # seconds between two calls to one bookmaker (STARTER: 1 request a min
 SOURCE, PROVIDER_ID = "pulse_sk", 5
 MAX_AGE = timedelta(hours=8)  # owner 2026-12-20: a late morning offer still gets the 04:45 collection
 MIN_PROBABILITY = 0.60
+START_TOLERANCE = timedelta(hours=6)  # bookmaker start against ours for aces; doubles use the same
 MOST_ACES_CONTRACT, MOST_ACES_NAME = "most_aces_pulse_3way_v1", "Most aces, draw loses"
 
 
@@ -278,8 +279,8 @@ def repeatable(error):
     return True
 
 
-def collect(state, now, get=None, pause=None, key=None, clock=None, pages_cap=None):
-    """`pages_cap`: 1 reads only the first page of every bookmaker and keeps the still fresh rows of the others."""
+def collect(state, now, get=None, pause=None, key=None, clock=None, pages_cap=None, books=READ):
+    """`pages_cap`: 1 reads only the first page of every bookmaker in `books` and keeps the still fresh rows of the others."""
     depth = PAGES if pages_cap is None else pages_cap
     pause = pause or time.sleep
     get = get or fetch
@@ -289,12 +290,12 @@ def collect(state, now, get=None, pause=None, key=None, clock=None, pages_cap=No
     utc = now.astimezone(timezone.utc)
     month = utc.strftime("%Y-%m")
     before = usage(state.data, month)
-    cap = max(0, min(MONTH_PLAN - before, 2 * depth * len(READ)))
+    cap = max(0, min(MONTH_PLAN - before, 2 * depth * len(books)))
     if cap and depth < PAGES:
         # The daytime read may only take what the remaining mornings of the month do not need.
         mornings = ((utc.replace(day=28) + timedelta(days=4)).replace(day=1) - utc.replace(day=1)).days - utc.day
         cap = min(cap, MONTH_PLAN - before - mornings * MORNING)
-        if cap < len(READ):
+        if cap < len(books):
             return {"status": "morning_reserved", "used_this_month": before, "calls": 0}
     if not cap:
         return {"status": "plan_reserved", "used_this_month": before, "calls": 0}
@@ -307,8 +308,8 @@ def collect(state, now, get=None, pause=None, key=None, clock=None, pages_cap=No
 
     charge(cap)  # A crash leaves the whole reservation charged.
     calls, successful_pages, last, refreshed = 0, 0, {}, set()
-    pages, status = {book: [] for book in READ}, dict.fromkeys(READ, "ok")
-    waiting = list(READ)
+    pages, status = {book: [] for book in books}, dict.fromkeys(books, "ok")
+    waiting = list(books)
 
     def read(book, page):
         """The page or None; the status says why."""
@@ -357,7 +358,7 @@ def collect(state, now, get=None, pause=None, key=None, clock=None, pages_cap=No
                 status[book] = "page_cap"
     offer, doubles, report = [], [], {}
     markets = {name: [] for name in (*SECTIONS, DOUBLES_SECTION)}
-    for book in READ:
+    for book in books:
         rows = []
         for events, captured in pages[book]:
             rows += compact(book, events, captured)
@@ -380,13 +381,14 @@ def collect(state, now, get=None, pause=None, key=None, clock=None, pages_cap=No
         observed = max([utc] + [captured for book_pages in pages.values() for _, captured in book_pages])
         # A first-page read says nothing about the matches of the other pages, so they stay as well,
         # unless the bookmaker said there is no other page: then a match that is missing was withdrawn.
-        seen = {(book, str(event.get("eventId"))) for book in READ for events, _ in pages[book] for event in events}
+        seen = {(book, str(event.get("eventId"))) for book in books for events, _ in pages[book] for event in events}
         retained, pairs_kept = ([row for row in load_offer(state, observed, key) if row.get("book") in READ
                                  and (row["book"] not in refreshed
                                       or depth < PAGES and status.get(row["book"]) == "page_cap" and (row["book"], str(row.get("event_id"))) not in seen)]
                                 for key in ("events", "doubles"))
         state.data["offer"] = {"captured_at": observed.isoformat(), "events": offer + retained,
-                               "doubles": doubles + pairs_kept, "coverage": coverage}
+                               "doubles": doubles + pairs_kept,
+                               "coverage": {**((state.data.get("offer") or {}).get("coverage") or {}), **coverage}}
     charge(calls)
     result = {"status": "partial" if any(status != "ok" for status in coverage.values()) else "ok",
               "calls": calls, "successful_pages": successful_pages,
@@ -423,6 +425,68 @@ def load_offer(state, now, part="events"):
             if (event_captured := _clock(event.get("captured_at"))) is not None
             and timedelta(0) <= now - event_captured <= MAX_AGE
             and (_clock(event.get("scheduled_at")) or now) > now]
+
+
+def _given(name, player):
+    """Given names left after the whole family name of `player`; [] when the family name is not there."""
+    from propline_evening_quotes import _tokens
+    book, model, found = _tokens(name), _tokens(player), []
+    for size in range(1, len(model)):
+        family, given = model[-size:], model[:-size]
+        # "Dedura-Palomero Diego" is Diego Dedura: only a written hyphen may lengthen the family name.
+        longer = re.match(r"\s*([^\s-]+)-[^\s-]+\s+(.+)", str(name))
+        for rest in (book[size:] if book[:size] == family else [], book[:-size] if book[-size:] == family else [],
+                     _tokens(longer[2]) if longer and _tokens(longer[1]) == family else []):
+            if rest:
+                found.append((rest, given))
+    return found
+
+
+def _named(name, player):
+    """2 = the same written name or its initials, 1 = the same family name and first letter only, 0 = someone else."""
+    from propline_evening_quotes import _same_person, _tokens
+    if _same_person(name, player) or len(_tokens(player)) > 1 and sorted(_tokens(name)) == sorted(_tokens(player)):
+        return 2
+    short = {token for part in re.findall(r"(\w+)\.", str(name)) for token in _tokens(part)}
+    best = 0
+    for rest, given in _given(name, player):
+        first, own = rest[0], given[0]
+        if first == own or (len(first) == 1 or first in short) and own.startswith(first):
+            return 2
+        if first[0] == own[0]:
+            best = 1
+    return best
+
+
+def fixture_order(event, row, tolerance):
+    """{book slot: model slot} of the same two players within `tolerance`, or None.
+
+    Tipsport lists a whole round at one hour and writes Cori Gauff or Alexander Shevchenko. Nobody meets
+    two namesakes within hours, so one player may differ in the given name when the opponent is certain.
+    """
+    start, other = _clock(event.get("scheduled_at")), _clock(row.get("scheduled_at"))
+    players, sides = event.get("players"), [row.get(side) or {} for side in ("player1", "player2")]
+    if (not start or not other or abs(start - other) > tolerance or not isinstance(players, list) or len(players) != 2
+            or not all(str(side.get("id") or "").strip() and str(side.get("name") or "").strip() for side in sides)):
+        return None
+    orders = []
+    for a, b in ((0, 1), (1, 0)):
+        scores = _named(players[0], sides[a]["name"]), _named(players[1], sides[b]["name"])
+        if min(scores) >= 1 and max(scores) == 2:
+            orders.append({0: a, 1: b})
+    return orders[0] if len(orders) == 1 else None
+
+
+def match_ace_events(offer, predictions):
+    """match_events for the ace markets: written names and round start times of the bookmakers, still one to one."""
+    linked = defaultdict(list)
+    for event in offer:
+        hits = [(row, order) for row in predictions
+                if (order := fixture_order(event, row, START_TOLERANCE)) is not None]
+        if len(hits) == 1:
+            linked[str(hits[0][0].get("event_id"))].append((event, hits[0][1]))
+    return {key: rows for key, rows in linked.items()
+            if key and len({event["book"] for event, _ in rows}) == len(rows)}
 
 
 def match_events(offer, predictions):
@@ -719,16 +783,9 @@ def _offers(event, order, row):
 
 def _mark_links(events, rows):
     """{event_id: [(event, order)]}. Bookmakers move start times, so here the same two players within 12 hours are enough."""
-    from propline_evening_quotes import _event_identity
     linked = defaultdict(list)
     for event in events:
-        start, hits = _clock(event.get("scheduled_at")), []
-        for row in rows:
-            other = _clock(row.get("scheduled_at"))
-            if start and other and abs(start - other) <= timedelta(hours=12):
-                order = _event_identity({**event, "scheduled_at": row["scheduled_at"]}, row)
-                if order is not None:
-                    hits.append((row, order))
+        hits = [(row, order) for row in rows if (order := fixture_order(event, row, timedelta(hours=12))) is not None]
         if len(hits) == 1:
             linked[str(hits[0][0].get("event_id"))].append((event, hits[0][1]))
     return linked
@@ -824,8 +881,10 @@ def main():
             for pool, sample in free.quota_samples(result, now).items():
                 _stage(pool, sample)
     else:
+        asked = os.environ.get("PULSE_TENNIS_BOOK", "").strip()
         result = collect(State("pulse-sk"), now, clock=lambda: datetime.now(timezone.utc),
-                         pages_cap=1 if os.environ.get("PULSE_TENNIS_BOOK", "").strip() == "first" else None)
+                         pages_cap=1 if asked == "first" or asked in READ else None,
+                         books=(asked,) if asked in READ else READ)
         if result["calls"] and os.getenv("RUNNER_TEMP"):
             from tbt.providers.quota_sample import _stage
             _stage("pulse", quota_sample(result, now))
