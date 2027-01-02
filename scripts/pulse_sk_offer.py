@@ -723,7 +723,7 @@ def _mark_key(row):
             str(row.get("selection_id") or bet.get("selection_id") or row.get("winner_id")))
 
 
-def mark_books(feed, prior, offer, now):
+def mark_books(feed, prior, offer, now, *, api_ace_confirmation_only=False):
     """`sk_books` of every shown pick: which of the three bookmakers list it, whoever set the price. Display only."""
     seen = {}
     for section in (*MARKED, "doubles_picks"):
@@ -733,13 +733,29 @@ def mark_books(feed, prior, offer, now):
               and (captured := _clock(event.get("captured_at"))) and timedelta(0) <= now - captured <= timedelta(hours=24)]
     unique = {str(row.get("event_id")): row for section in MARKED for row in feed.get(section) or []}
     links, counts = _mark_links(events, list(unique.values())), dict.fromkeys(MARKS.values(), 0)
+    ace_links = {}
+    if api_ace_confirmation_only:
+        # Upcoming API aces need the same exact fixture, not just a similar
+        # encounter within 12 hours. Fresh SK evidence only; no price writes.
+        fresh_events = [event for event in events
+                        if timedelta(0) <= now - _clock(event["captured_at"]) <= MAX_AGE
+                        and (_clock(event.get("scheduled_at")) or now) > now]
+        ace_rows = {str(row.get("event_id")): row for row in feed.get("ace_picks") or []
+                    if row.get("market") == "aces" and row.get("odds_source") in ("rapidapi", "propline")}
+        ace_links = match_events(fresh_events, list(ace_rows.values()))
     pairs = [event for event in offer.get("doubles") or [] if event.get("book") in MARKS
              and (captured := _clock(event.get("captured_at"))) and timedelta(0) <= now - captured <= timedelta(hours=24)]
     links.update(match_doubles(pairs, feed.get("doubles_picks") or []))
     for section in (*MARKED, "doubles_picks"):
         for row in feed.get(section) or []:
-            found = seen.get(_mark_key(row), set()) | {MARKS[event["book"]] for event, order in links.get(str(row.get("event_id")), ())
-                                                       if _offers(event, order, row)}
+            if (api_ace_confirmation_only and row.get("market") == "aces"
+                    and row.get("odds_source") in ("rapidapi", "propline")
+                    and (_clock(row.get("scheduled_at")) or now) > now):
+                found = {MARKS[event["book"]] for event, order in ace_links.get(str(row.get("event_id")), ())
+                         if _offers(event, order, row)}
+            else:
+                found = seen.get(_mark_key(row), set()) | {MARKS[event["book"]] for event, order in links.get(str(row.get("event_id")), ())
+                                                           if _offers(event, order, row)}
             row["sk_books"] = [mark for mark in MARKS.values() if mark in found]
             for mark in row["sk_books"]:
                 counts[mark] += 1
