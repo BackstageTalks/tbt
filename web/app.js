@@ -3892,7 +3892,9 @@
   // The server already limits members; the slice only reproduces it for the admin tier preview.
   function ttOffer(id='daily'){
     const winner=id==='winner',items=(winner?ttWinners(ttCache):ttCache?.items)||[],rule=ttRule(id),limit=rule==='all'?Infinity:Number(rule)||0;
-    return {items:items.slice(0,limit),locked:Math.max(0,items.length-limit)+(Number(winner?ttCache?.winners_locked:ttCache?.locked)||0)};
+    // Earliest start first. Sorted after the slice, so the level still decides by strength which picks are open.
+    const shown=items.slice(0,limit).sort((a,b)=>(Date.parse(a.start)||Infinity)-(Date.parse(b.start)||Infinity)||0);
+    return {items:shown,locked:Math.max(0,items.length-limit)+(Number(winner?ttCache?.winners_locked:ttCache?.locked)||0)};
   }
   // LOCKS informational odds remain separate from a validated frozen-price YIELD receipt.
   function ttWinners(data){return (data?.winners||[]).map(p=>({...p,winner:true}));}
