@@ -1,0 +1,7 @@
+# 2 January 2027: more real Slovak ace lines reach the model
+
+**Cause:** the stored Tipsport offer of 2 January 03:50 UTC lists a whole round at 00:00 UTC while our schedule says 01:00, and the match rule allowed 30 minutes. Names such as Cori/Coco Gauff, Alexander/Aleksandr Shevchenko, De Minaur A. and Dedura-Palomero failed too. Tipsport is the only book seen with ace lines in the last six reads.
+**Change:** `match_ace_events` is used for player aces, More aces and double faults: same two players within 6 hours (as for doubles), still one to one. One player may differ in the given name only when family name and first letter agree and the opponent is certain. Coloured dots use the same names within their existing 12 hours. Winner, sets and games prices keep the 30-minute rule. The publication and notice guards accept the same 6 hours for Pulse only; a pick still needs both starts ahead.
+**Collection:** three scheduled first-page Tipsport reads (08:40, 10:40, 16:40 UTC), one call each, on the existing key. The monthly stop of 500 and the 12 calls kept for every coming morning still decide; other bookmakers keep their rows.
+**Evidence (offline, stored offer and feed):** matched bookmaker rows 58 to 93, matches 30 to 34 of 71; the only unmatched row with both family names is 11 hours away.
+**Limit:** no promise of more picks, the line and the model still decide. GitHub schedules can be late. **Rollback:** revert; no history is rewritten.

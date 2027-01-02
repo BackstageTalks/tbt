@@ -184,3 +184,19 @@ def test_a_used_up_month_is_a_failed_run_and_a_skipped_daytime_read_a_warning(mo
     monkeypatch.setattr(sk, "collect", lambda *a, **k: {"status": "morning_reserved", "used_this_month": 1, "calls": 0})
     sk.main()
     assert "::warning::" in capsys.readouterr().out
+
+
+def test_one_bookmaker_read_costs_one_call_and_keeps_the_others():
+    old = {"book": "nike-sk", "event_id": "n", "captured_at": (NOW - timedelta(hours=2)).isoformat(),
+           "scheduled_at": (NOW + timedelta(hours=9)).isoformat()}
+    state = Store(offer={"captured_at": old["captured_at"], "events": [old], "coverage": {"nike-sk": "ok", "tipsport": "ok"}})
+    asked = []
+
+    def get(book, page, key):
+        asked.append((book, page))
+        return {"events": [], "hasNextPage": True}
+
+    assert run(state, get, pages_cap=1, books=("tipsport",))["calls"] == 1
+    assert asked == [("tipsport", 1)]
+    assert state.data["offer"]["events"] == [old]
+    assert state.data["offer"]["coverage"] == {"nike-sk": "ok", "tipsport": "page_cap"}

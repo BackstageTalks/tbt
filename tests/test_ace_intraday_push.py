@@ -157,7 +157,7 @@ def test_no_repeat_on_changed_contract_or_rescheduled_fixture():
     {"odds_market_id": ""}, {"odds_provider_event_id": ""},
     {"price_contract": "player_superiority"}, {"ou_side": "unknown"},
     {"selection_id": "other"}, {"captured_at": stamp(NOW, 20)},
-    {"odds_scheduled_at": stamp(NOW, -5)}, {"odds_scheduled_at": stamp(NOW, 130)},
+    {"odds_scheduled_at": stamp(NOW, -5)}, {"odds_scheduled_at": stamp(NOW, 460)},
     {"intraday_published_at": stamp(NOW, -300)},
     {"intraday_published_at": stamp(NOW, 1)}, {"scheduled_at": stamp(NOW, 1)},
     {"locked": True},

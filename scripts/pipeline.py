@@ -3035,18 +3035,20 @@ def main():
             max(30, min(200, projection_odds_cap)) if projection_odds_cap else 10
         )
         # Real Slovak lines (owner 2026-12-19) from the stored offer; no provider call.
-        sk_links, sk_report = {}, {}
+        sk_links, sk_ace_links, sk_report = {}, {}, {}
         sk_now = datetime.now(timezone.utc)
         try:
-            from pulse_sk_offer import load_offer, match_events, offer_totals
+            from pulse_sk_offer import load_offer, match_ace_events, match_events, offer_totals
             from tennis_state import State
             sk_offer = load_offer(morning_board() if morning_board else State("pulse-sk"), sk_now)
             sk_links = match_events(sk_offer, predictions)
+            sk_ace_links = match_ace_events(sk_offer, predictions)
             if projection_odds_cap:
                 offer_totals(sk_links, available_projection_markets, bookmaker_lines_by_event)
         except Exception as exc:
-            sk_links, sk_report = {}, {"status": "unavailable:" + type(exc).__name__}
+            sk_links, sk_ace_links, sk_report = {}, {}, {"status": "unavailable:" + type(exc).__name__}
         sk_report["matched_events"] = len(sk_links)
+        sk_report["ace_matched_events"] = len(sk_ace_links)
         tier_sg = []
         sg_picks, sg_report = select_sg_picks(
             matches, predictions, now=selection_now, tier_pool=tier_sg,
@@ -3185,17 +3187,17 @@ def main():
                 }
                 fortuna_attachment_report = {"source_status": "unavailable"}
         # The model projects exactly the matches with a Slovak line and takes a line it can back.
-        if sk_links:
+        if sk_ace_links:
             try:
                 from pulse_sk_offer import apply_offer, price_most_aces
                 ace_picks, sk_report["aces_double_faults"] = apply_offer(
-                    ace_picks, sk_links, predictions,
+                    ace_picks, sk_ace_links, predictions,
                     lambda rows: select_ace_picks(
                         matches, rows, now=selection_now, per_market_limit=20, total_limit=40, target_count=20,
                         allow_local_aces_fallback=True)[0],
                     sk_now, ace_min_probability=ace_api_price_policy.minimum_probability(),
                     ace_min_cushion=ace_api_price_policy.minimum_cushion())
-                ace_winner_picks, sk_report["most_aces"] = price_most_aces(ace_winner_picks, sk_links, sk_now)
+                ace_winner_picks, sk_report["most_aces"] = price_most_aces(ace_winner_picks, sk_ace_links, sk_now)
             except Exception as exc:
                 sk_report["aces_double_faults"] = {"status": "unavailable:" + type(exc).__name__}
         projection_odds_report["sk_offer"] = sk_report

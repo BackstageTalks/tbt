@@ -3,10 +3,13 @@ name: BlinQ slovenské hranice na esá (PulseScore)
 # during the day with book=first. One key, PULSE_PRO: 500 calls a month, one a minute per bookmaker. No CDB, no publication.
 # A full read takes 5 to 11 calls (at most 15 without retries), a first-page read 3; 12 are kept for every coming morning.
 on:
+  # Tipsport lists its ace lines during the day: one call each, shortly before the 09:15, 11:15 and 17:15 UTC offer refresh.
+  schedule:
+    - cron: '40 8,10,16 * * *'
   workflow_dispatch:
     inputs:
       book:
-        description: all = full morning read, first = only the first page of every bookmaker, one bookmaker needs the free-key mode
+        description: all = full morning read, first = only the first page of every bookmaker, one bookmaker = its first page
         type: choice
         options: [all, first, tipsport, fortuna-sk, nike-sk]
         default: all
@@ -29,7 +32,7 @@ jobs:
           PYTHONPATH: api:scripts
           TBT_PULSE_PAGE_EVIDENCE: ${{ vars.TBT_PULSE_PAGE_EVIDENCE }}
           BLINQ_PULSE_FREE_KEYS: ${{ vars.BLINQ_PULSE_FREE_KEYS }}
-          PULSE_TENNIS_BOOK: ${{ inputs.book }}
+          PULSE_TENNIS_BOOK: ${{ github.event_name == 'schedule' && 'tipsport' || inputs.book }}
           PULSE_TENNIS_BOOKS: ${{ vars.PULSE_TENNIS_BOOKS }}
           PULSE_TENNIS_TIPSPORT: ${{ secrets.PULSE_TENNIS_TIPSPORT }}
           PULSE_TENNIS_FORTUNA: ${{ secrets.PULSE_TENNIS_FORTUNA }}
