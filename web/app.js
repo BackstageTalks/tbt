@@ -2923,7 +2923,8 @@
   }
   function hubSeeAllProjectionHtml(value,label,confidence,row){
     const n=Number(confidence),confidenceText=Number.isFinite(n)?pct(n):'—';
-    return `<span class="hub-seeall-model"><span class="hub-number-stack"><strong>${escapeHtml(value)}</strong><small>${escapeHtml(label)}</small></span><span class="hub-seeall-confidence"><strong>${escapeHtml(confidenceText)}</strong></span></span>`;
+    const width=Number.isFinite(n)?Math.max(0,Math.min(100,(n<=1?n:n/100)*100)):0;
+    return `<span class="hub-seeall-model"><span class="hub-number-stack"><strong>${escapeHtml(value)}</strong><small>${escapeHtml(label)}</small></span><span class="hub-seeall-confidence"><strong>${escapeHtml(confidenceText)}</strong><i aria-hidden="true"><b style="width:${width.toFixed(1)}%"></b></i></span></span>`;
   }
   function clampValue(value,min=0,max=100){ const n=Number(value); if(!Number.isFinite(n)) return min; return Math.max(min,Math.min(max,n)); }
   function firstFinite(...values){
