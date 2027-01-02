@@ -1,0 +1,7 @@
+# TEN ESÁ: native API price, SK confirmation only (draft)
+
+Owner decision 2 January: qualified real API Aces O/U quote may be shown without a Slovak offer; matching SK book only confirms with the existing coloured dot. Keep the original API price, line and side. No synthetic lines/prices, no unqualified milestones/DFS, no relaxation of model thresholds. Exact provider identity aliases C9a remain separate. Applies only to single-player TEN Aces O/U, never TT/HB or other TEN markets. Already-issued cards and ledger history are preserved.
+
+Default-off `TBT_ACES_API_PRICE_ONLY` plus separate owner-approved variable. New policy prevents optional SK/Fortuna from pricing/reselecting Aces, final publication checks verified API source (RapidAPI/verified PropLine exact O/U), future real receipt and frozen identity. Existing price guard remains mandatory. SK confirmation uses the same exact line, slot, side, current fresh quote, unique pair within 30 minutes; this only decorates serving feed. Other markets unchanged. No new provider calls. No API quote means no new Aces card; no guarantee of increased selection count. No activation or merge without review and explicit approval.
+
+Validation: focused offline unit tests on policy and slot/time/line/side confirmation. Workflow default-off and exact source checks. Rollback: disable flag; no state rewrite. Review actual source availability in natural job, no manual provider dispatch.
