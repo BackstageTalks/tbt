@@ -1,0 +1,119 @@
+name: CDB Cito Challenger rolling review (read-only)
+on:
+  workflow_dispatch:
+    inputs:
+      approval:
+        description: 'Owner approval phrase: CDB CITO CHALLENGER READ ONLY'
+        required: true
+        type: string
+      approved_sha:
+        description: 'Exact reviewed main commit SHA'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cdb-cito-challenger-rolling-review
+  cancel-in-progress: false
+
+jobs:
+  review:
+    if: github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PYTHONPATH: api:scripts:.
+    steps:
+      - name: Require explicit owner opt-in before checkout or credentials
+        shell: bash
+        env:
+          ENABLED: ${{ vars.BLINQ_CDB_CITO_CHALLENGER_READONLY_ENABLED }}
+          APPROVAL: ${{ inputs.approval }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$GITHUB_RUN_ATTEMPT" == "1" ]]
+          [[ "$ENABLED" == "on" && "$APPROVAL" == "CDB CITO CHALLENGER READ ONLY" ]]
+          [[ "$APPROVED_SHA" =~ ^[0-9a-f]{40}$ && "$APPROVED_SHA" == "$GITHUB_SHA" ]]
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.11'
+      - name: Verify offline review contracts
+        run: |
+          python -m pip install --quiet pandas pyarrow pytest
+          python -m pytest -q tests/test_cito_challenger_rolling_review.py
+      - name: Fetch only the four pinned public CC BY 4.0 files
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/cdb-cito/source"
+          cd "$RUNNER_TEMP/cdb-cito/source"
+          base=https://huggingface.co/datasets/aidancoit9203/atp-challenger-tennis-stats-dataset/resolve/2a0dd113da323861e660efa4b14545b9836cfa64
+          for name in challenger_matches_30d.csv challenger_match_stats_30d.csv challenger_match_sets_30d.csv challenger_set_stats_30d.csv; do
+            curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --proto-redir '=https' --max-time 60 --max-filesize 8388608 -o "$name" "$base/$name"
+          done
+          sha256sum --check --status <<'CHECKSUM'
+          e1ade5a460cb0f307da2a34a3a029260be37dd11df27778e74416b63cb84bbcf  challenger_matches_30d.csv
+          0e1a40bdec54c62a3b3181acb6c7fd8146e66ac383f1900e053a30ebc37d405c  challenger_match_stats_30d.csv
+          0a0ae1ed4417825e9f5080bba2b8ce1a79e59a299efc115f905295f231efa109  challenger_match_sets_30d.csv
+          4f3f95f6af1b6199a6c274fdc217ccb118419ee707c9e8220caaedf3158f118e  challenger_set_stats_30d.csv
+          CHECKSUM
+      - name: Mint CDB snapshot read-only token
+        id: token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: read
+      - name: Download coherent private checksum-verified CDB snapshot
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$(gh api repos/BackstageTalks/tbt-data --jq .private)" == true ]]
+          python scripts/download_stable_cdb.py --repository BackstageTalks/tbt-data \
+            --out "$RUNNER_TEMP/cdb-cito/history" --report "$RUNNER_TEMP/cdb-cito/receipt.json" \
+            >"$RUNNER_TEMP/cdb-cito/snapshot.log" 2>&1 || { echo "Verified snapshot unavailable"; exit 1; }
+      - name: Independently read the current remote manifest
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          gh release download tbt-data-v1 -R BackstageTalks/tbt-data -p _tbt_bundle_manifest.json -D "$RUNNER_TEMP/cdb-cito" >/dev/null
+          sha256sum "$RUNNER_TEMP/cdb-cito/_tbt_bundle_manifest.json" | cut -d' ' -f1 >"$RUNNER_TEMP/cdb-cito/current.sha"
+      - name: Compare pinned source to verified snapshot (aggregate only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python scripts/cito_challenger_rolling_review.py --source "$RUNNER_TEMP/cdb-cito/source" \
+            --history "$RUNNER_TEMP/cdb-cito/history" --receipt "$RUNNER_TEMP/cdb-cito/receipt.json" \
+            --expected-current-manifest-sha "$(cat "$RUNNER_TEMP/cdb-cito/current.sha")" \
+            >"$RUNNER_TEMP/cdb-cito/aggregate.json" 2>"$RUNNER_TEMP/cdb-cito/review.log" || { echo "Private review failed closed"; exit 1; }
+      - name: Recheck remote manifest before reporting aggregates
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir "$RUNNER_TEMP/cdb-cito/recheck"
+          gh release download tbt-data-v1 -R BackstageTalks/tbt-data -p _tbt_bundle_manifest.json -D "$RUNNER_TEMP/cdb-cito/recheck" >/dev/null
+          [[ "$(sha256sum "$RUNNER_TEMP/cdb-cito/recheck/_tbt_bundle_manifest.json" | cut -d' ' -f1)" == "$(cat "$RUNNER_TEMP/cdb-cito/current.sha")" ]]
+          cat "$RUNNER_TEMP/cdb-cito/aggregate.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Remove ephemeral inputs and snapshot
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/cdb-cito"
