@@ -141,6 +141,7 @@ def source_observations(root):
     # before rejecting individual source box candidates.
     assoc=defaultdict(set)
     reverse=defaultdict(set)
+    all_pairs=Counter(key(m["match_date"],m["winner_name"],m["loser_name"]) for m in matches.values())
     for r in matches.values():
         for side in ("winner","loser"):
             n=norm(r[side+"_name"]); p=r[side+"_id"]
@@ -148,6 +149,9 @@ def source_observations(root):
     for (mid,),m in matches.items():
         if (mid,) not in boxes:
             counts["held_missing_source_box"]+=1; continue
+        pair=key(m["match_date"],m["winner_name"],m["loser_name"])
+        if not pair or all_pairs[pair]!=1:
+            counts["held_source_pair_date_collision"]+=1; continue
         if any(len(assoc[norm(m[s+"_name"])])!=1 or len(reverse[m[s+"_id"]])!=1 for s in ("winner","loser")):
             counts["held_source_name_ambiguity"]+=1; continue
         try:
