@@ -3,6 +3,10 @@ name: BlinQ slovenské hranice na esá (PulseScore)
 # during the day with book=first. One key, PULSE_PRO: 500 calls a month, one a minute per bookmaker. No CDB, no publication.
 # A full read takes 5 to 11 calls (at most 15 without retries), a first-page read 3; 12 are kept for every coming morning.
 on:
+  # Four first-page late checks, only for a separately approved free Tipsport key.
+  # The normal external morning dispatch remains authoritative.
+  schedule:
+    - cron: '40 8,12,16,20 * * *'
   workflow_dispatch:
     inputs:
       book:
@@ -17,7 +21,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   collect:
-    if: github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main'
+    if: github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || (vars.BLINQ_PULSE_FREE_KEYS == 'true' && vars.TBT_ACES_SK_INTRADAY_ENABLED == 'true' && vars.TBT_ACES_SK_INTRADAY_OWNER_APPROVED == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 40  # fifteen pages, each with one retry a minute later and a 40-second network limit
     steps:
@@ -29,7 +33,8 @@ jobs:
           PYTHONPATH: api:scripts
           TBT_PULSE_PAGE_EVIDENCE: ${{ vars.TBT_PULSE_PAGE_EVIDENCE }}
           BLINQ_PULSE_FREE_KEYS: ${{ vars.BLINQ_PULSE_FREE_KEYS }}
-          PULSE_TENNIS_BOOK: ${{ inputs.book }}
+          PULSE_TENNIS_BOOK: ${{ github.event_name == 'schedule' && 'tipsport' || inputs.book }}
+          TBT_PULSE_INTRADAY_DEDICATED: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
           PULSE_TENNIS_BOOKS: ${{ vars.PULSE_TENNIS_BOOKS }}
           PULSE_TENNIS_TIPSPORT: ${{ secrets.PULSE_TENNIS_TIPSPORT }}
           PULSE_TENNIS_FORTUNA: ${{ secrets.PULSE_TENNIS_FORTUNA }}
