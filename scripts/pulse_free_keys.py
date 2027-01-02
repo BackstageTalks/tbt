@@ -50,7 +50,7 @@ def credentials(env):
     values = {slot: (env.get(slot) or "").strip() for slot in POOLS}
     seen = {}
     for slot, value in values.items():
-        if value:
+        if value and slot != KEY:  # the former common key is never read in this mode, so one bookmaker may own it
             seen.setdefault(value, []).append(slot)
     # A bad configuration is quarantined: never move a refused/exhausted slot to another key.
     return values, {slot for group in seen.values() if len(group) > 1 for slot in group}
@@ -104,6 +104,10 @@ def collect(state, now, get, pause=time.sleep, clock=None, env=None):
         elif not values[slot]:
             report[book]["status"] = "missing_key"
     waiting = [book for book in books if report[book]["status"] == "ok"]
+    for slot in calls:
+        if values[slot] and values[slot] == values[KEY]:
+            # The owner gave the former common key to this bookmaker: its calls of this month count.
+            state.data.setdefault("free_usage", {}).setdefault(slot, {}).setdefault(month, _used(state, KEY, month))
     # Validate selected ledgers before any provider request.
     for slot in calls:
         _used(state, slot, month)

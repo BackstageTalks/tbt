@@ -144,6 +144,16 @@ class FreeKeysTests(TestCase):
         self.assertEqual(result["accounts"], {})
         self.assertEqual(result["books"][TIP]["status"], "duplicate_key")
 
+    def test_former_common_key_may_belong_to_one_bookmaker_with_its_calls(self):
+        state = Store({"usage": {free.KEY: {"2026-12": 22}}})
+        get = mock.Mock(return_value={"events": []})
+        env = {T: "former", F: "synthetic-f", free.KEY: "former"}
+        for used in (23, 24):
+            result = self.run_collect(state, get, env)
+            self.assertEqual(result["accounts"]["pulseTennisTipsport"]["used_this_month"], used)
+        self.assertEqual(state.data["free_usage"][F]["2026-12"], 2)
+        self.assertEqual(self.run_collect(Store(), get, {T: "former", F: "former", free.KEY: "former"})["calls"], 0)
+
     def test_retry_charged_at_most_once(self):
         get = mock.Mock(side_effect=[URLError("offline"), {"events": [], "hasNextPage": True}])
         result = self.run_collect(Store(), get, {**ENV, "PULSE_TENNIS_BOOK": TIP})
