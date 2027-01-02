@@ -168,6 +168,22 @@ class FreeKeysTests(TestCase):
         self.assertEqual(result["successful_pages"], 1)
         self.assertEqual(len(state.archived), 1)
 
+    def test_complete_read_withdraws_only_missing_matches_of_that_book(self):
+        rows = [sk.compact(book, [event(identity)], NOW)[0] for book, identity in ((TIP, "gone"), (FORT, "other"))]
+        for more, left in ((False, {"other"}), (True, {"gone", "other"})):
+            state = Store({"offer": {"captured_at": NOW.isoformat(), "events": deepcopy(rows)}})
+            self.run_collect(state, lambda *_: {"events": [], "hasNextPage": more}, {**ENV, "PULSE_TENNIS_BOOK": TIP})
+            self.assertEqual({row["event_id"] for row in state.data["offer"]["events"]}, left)
+
+    def test_lag_shadow_runs_with_response_times_only_when_enabled(self):
+        import sk_lag_live
+        with mock.patch.object(sk_lag_live, "after_archive", return_value={"status": "x"}) as hook:
+            get = mock.Mock(return_value={"events": [event("a")]})
+            self.assertNotIn("sk_lag_shadow", self.run_collect(Store(), get))
+            result = self.run_collect(Store(), get, {**ENV, "BLINQ_SK_LAG_V1_ENABLED": "true"})
+        self.assertEqual((hook.call_count, result["sk_lag_shadow"]), (1, {"status": "x"}))
+        self.assertTrue(all(row["captured_at"] == NOW.isoformat() for row in hook.call_args.args[2]["sections"]["vitaz"]))
+
     def test_malformed_ledger_stops_before_get(self):
         get = mock.Mock()
         with self.assertRaises(ValueError):

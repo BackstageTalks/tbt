@@ -200,3 +200,22 @@ def test_one_bookmaker_read_costs_one_call_and_keeps_the_others():
     assert asked == [("tipsport", 1)]
     assert state.data["offer"]["events"] == [old]
     assert state.data["offer"]["coverage"] == {"nike-sk": "ok", "tipsport": "page_cap"}
+
+
+def test_hourly_read_on_the_old_key_stays_one_page(monkeypatch, capsys):
+    import tennis_state
+    monkeypatch.setattr(tennis_state, "State", lambda name: Store())
+    monkeypatch.setattr(sk, "fetch", lambda *args: {"events": [], "hasNextPage": True})
+    monkeypatch.setattr(sk, "MORNING", 0)
+    for name in ("RUNNER_TEMP", "GITHUB_STEP_SUMMARY", "BLINQ_PULSE_FREE_KEYS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv(sk.KEY, "paid")
+    monkeypatch.setenv("PULSE_TENNIS_BOOK", "hourly")
+    sk.main()
+    assert sk.json.loads(capsys.readouterr().out)["calls"] == 3
+
+
+def test_price_collection_has_no_second_scheduler():
+    from pathlib import Path
+    text = (Path(__file__).resolve().parents[1] / ".github/workflows/pulse-sk-offer.yml").read_text(encoding="utf-8")
+    assert "schedule:" not in text  # AGENTS.md: the external cron is the sole production scheduler
