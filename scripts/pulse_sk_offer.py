@@ -809,6 +809,8 @@ def morning_risk(used, now, pages):
 def main():
     from tennis_state import State
     import pulse_free_keys as free
+    if os.environ.get("TBT_PULSE_INTRADAY_DEDICATED") == "true" and not free.enabled():
+        raise SystemExit("Intraday execution requires free dedicated Pulse mode")
     if not free.enabled() and not os.environ.get(KEY, "").strip():
         raise SystemExit(f"Secret {KEY} is not configured")
     now = datetime.now(timezone.utc)
