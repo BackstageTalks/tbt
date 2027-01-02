@@ -55,6 +55,34 @@ class FreeKeysTests(TestCase):
         with self.assertRaises(ValueError):
             free.settings({**ENV, "PULSE_TENNIS_BOOK": "nike-sk"})
 
+    def test_scheduled_intraday_has_no_fallback_and_no_retry(self):
+        strict={**ENV, "PULSE_TENNIS_BOOK":TIP,"TBT_PULSE_INTRADAY_DEDICATED":"true"}
+        get=mock.Mock(return_value={"events":[]})
+        missing={k:v for k,v in strict.items() if k!=T}
+        result=self.run_collect(Store(),get,{**missing, free.KEY:"fallback"})
+        get.assert_not_called();self.assertEqual(result["books"][TIP]["status"],"missing_key")
+        def fail_once(*args):
+            raise HTTPError("",429,"",{},None)
+        get=mock.Mock(side_effect=fail_once);state=Store()
+        result=self.run_collect(state,get,strict)
+        self.assertEqual(get.call_count,1);self.assertEqual(result["calls"],1)
+        self.assertEqual(state.data["intraday_claims"]["2026-12-31"],[8])
+        get.reset_mock();self.run_collect(state,get,strict);get.assert_not_called()
+
+    def test_intraday_morning_reserve_and_four_slots(self):
+        strict={**ENV, "PULSE_TENNIS_BOOK":TIP,"TBT_PULSE_INTRADAY_DEDICATED":"true"}
+        now=datetime(2027,1,2,8,tzinfo=UTC)
+        get=mock.Mock(return_value={"events":[]})
+        state=Store({"free_usage":{T:{"2027-01":268}}})  # 29 * 8 left, all reserved
+        result=free.collect(state,now,get,pause=lambda _:None,env=strict)
+        get.assert_not_called();self.assertEqual(result["books"][TIP]["status"],"morning_reserved")
+        state=Store({"intraday_claims":{"2027-01-02":[0,1,2,3]}})
+        result=free.collect(state,now,get,pause=lambda _:None,env=strict)
+        get.assert_not_called();self.assertEqual(result["books"][TIP]["status"],"intraday_cap")
+        with self.assertRaises(ValueError):
+            free.collect(Store(),now,get,pause=lambda _:None,env={**strict,"PULSE_TENNIS_BOOK":"all"})
+        get.assert_not_called()
+
     def test_morning_hard_cap_independent(self):
         state = Store({"free_usage": {T: {"2026-12": 499}}})
         calls = []
