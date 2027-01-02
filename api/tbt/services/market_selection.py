@@ -1462,6 +1462,7 @@ def select_market_sections(
     value_min_expected_value: float = VALUE_MIN_EXPECTED_VALUE,
     value_limit: int | None = -1,
     _legacy_low_odds_shadow: bool = False,
+    _value_stress_shadow: bool = False,
     section_priority: tuple[str, ...] = SECTION_PRIORITY,
     ace_picks: list[dict[str, Any]] | None = None,
     sg_picks: list[dict[str, Any]] | None = None,
@@ -1545,6 +1546,10 @@ def select_market_sections(
             )
             and _is_close_odds_value(value_card)
             and value_level_ok(value_card)
+            # Offline sensitivity test only, before exclusivity so released slots
+            # can still qualify for TOP. No production caller enables this.
+            and (not _value_stress_shadow or
+                 ((_number(value_card.get("raw_model_probability")) or 0.0) - .05) * odds > 1.05)
         ):
             value_qualified.append(value_card)
 
@@ -1695,7 +1700,8 @@ def select_market_sections(
         "doubles_picks": deepcopy(doubles_picks or []),
         "market_selection": {
             "schema": 16,
-            "selection_policy": top_blend.POLICY if blend_top else "sports_tiered_top5_60_v26",
+            "selection_policy": ("offline_value_stress_v1" if _value_stress_shadow else
+                                 top_blend.POLICY if blend_top else "sports_tiered_top5_60_v26"),
             "selection_counts": {
                 "priced_match_winner_rows": len(cards),
                 "extreme_price_inversion_quarantined": extreme_inversion_quarantined,

@@ -89,7 +89,8 @@ def report(ledger, digest):
         raise ValueError("No verifiable issued TOP/VALUE records")
     keys = [(s, band) for s in SECTIONS.values() for band in ("all", *BANDS, "#1972")]
     keys.append(("TOP", "#2029"))
-    return {"ledger_sha256": digest, "first_day": min(days).isoformat(), "last_day": max(days).isoformat(),
+    from offer_quality import quality
+    return {"offer_quality": quality(ledger), "ledger_sha256": digest, "first_day": min(days).isoformat(), "last_day": max(days).isoformat(),
             "counts": dict(status), "rows": [dict(category=s, cohort=b, void=admitted[s,b,"void"],
                        ungraded=admitted[s,b,"ungraded"], **metrics(groups[s,b])) for s,b in keys]}
 

@@ -2069,6 +2069,17 @@ def confirm_market_publications(ledger, deployed_feed, now=None, *, require_prep
                     # provenance is NOT implied by this presentation snapshot.
                     if evidence["model_probability"] == publication.get("model_probability"):
                         publication["issued_snapshot"] = evidence
+            if (section in {"prime", "top_daily", "value"}
+                    and publication.get("market") == "match_winner"
+                    and isinstance(publication.get("issued_snapshot"), dict)):
+                # Frozen only on first confirmation. Never infer the actual start from a plan.
+                publication["offer_clock"] = {
+                    "declared_day": publication.get("betting_day"),
+                    "confirmation_day": _current_betting_day(now),
+                    "scheduled_at_confirmation": scheduled_at.isoformat(),
+                    "confirmed_at": now.isoformat(),
+                    "selection_policy": publication.get("selection_policy"),
+                }
             if section == "value" and not isinstance(publication.get("issued_snapshot"), dict):
                 raise RuntimeError(
                     f"Value issuance snapshot was not frozen for event {row.get('event_id')}; "
