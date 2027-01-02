@@ -22,6 +22,9 @@ jobs:
   review:
     if: github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    # A GitHub App installation token expires in one hour. The whole job
+    # starts before token mint and ends within 60 minutes; all four
+    # post-mint operations are bounded to 55 minutes combined.
     timeout-minutes: 60
     env:
       PYTHONPATH: api:scripts:.
@@ -46,7 +49,10 @@ jobs:
           python-version: '3.11'
       - name: Verify offline review contracts
         run: |
-          python -m pip install --quiet pandas pyarrow pytest
+          python -m pip install --quiet pandas pyarrow numpy pydantic pytest
+          # Import actual snapshot and review entry points on the fresh runner,
+          # before downloading public data or minting any private credentials.
+          python -c 'import cdb_coverage_inventory, download_stable_cdb, cito_challenger_rolling_review'
           python -m pytest -q tests/test_cito_challenger_rolling_review.py
       - name: Fetch only the four pinned public CC BY 4.0 files
         shell: bash
@@ -75,6 +81,7 @@ jobs:
           repositories: tbt-data
           permission-contents: read
       - name: Download coherent private checksum-verified CDB snapshot
+        timeout-minutes: 35
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
         shell: bash
@@ -86,6 +93,7 @@ jobs:
             --out "$RUNNER_TEMP/cdb-cito/history" --report "$RUNNER_TEMP/cdb-cito/receipt.json" \
             >"$RUNNER_TEMP/cdb-cito/snapshot.log" 2>&1 || { echo "Verified snapshot unavailable"; exit 1; }
       - name: Independently read the current remote manifest
+        timeout-minutes: 5
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
         shell: bash
@@ -95,6 +103,7 @@ jobs:
           gh release download tbt-data-v1 -R BackstageTalks/tbt-data -p _tbt_bundle_manifest.json -D "$RUNNER_TEMP/cdb-cito" >/dev/null
           sha256sum "$RUNNER_TEMP/cdb-cito/_tbt_bundle_manifest.json" | cut -d' ' -f1 >"$RUNNER_TEMP/cdb-cito/current.sha"
       - name: Compare pinned source to verified snapshot (aggregate only)
+        timeout-minutes: 10
         shell: bash
         run: |
           set -euo pipefail
@@ -104,6 +113,7 @@ jobs:
             --expected-current-manifest-sha "$(cat "$RUNNER_TEMP/cdb-cito/current.sha")" \
             >"$RUNNER_TEMP/cdb-cito/aggregate.json" 2>"$RUNNER_TEMP/cdb-cito/review.log" || { echo "Private review failed closed"; exit 1; }
       - name: Recheck remote manifest before reporting aggregates
+        timeout-minutes: 5
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
         shell: bash
