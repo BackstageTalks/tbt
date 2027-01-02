@@ -695,8 +695,15 @@ def test_public_offer_day_matches_bratislava_six_am_boundary_and_fails_closed():
     assert not _belongs_to_public_offer_day(
         fixture('2026-11-15T04:59:59Z'), '2026-11-15'
     )
-    assert not _belongs_to_public_offer_day(
+    # Night matches belong to the day that opened before them, until 05:59:59.
+    assert _belongs_to_public_offer_day(
         fixture('2026-11-16T03:30:00Z'), '2026-11-15'
+    )
+    assert _belongs_to_public_offer_day(
+        fixture('2026-11-16T04:59:59Z'), '2026-11-15'
+    )
+    assert not _belongs_to_public_offer_day(
+        fixture('2026-11-16T05:00:00Z'), '2026-11-15'
     )
     assert not _belongs_to_public_offer_day(
         fixture('2026-11-15T12:00:00'), '2026-11-15'
