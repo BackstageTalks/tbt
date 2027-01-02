@@ -25,6 +25,13 @@ def tt():
                                        TT_SHADOW: dict(n=110, wins=87, pending=1)})
 
 
+def pair():
+    metric = dict(n=120,accuracy=.6,brier=.23,logloss=.66)
+    return dict(version='elite-v5-01',issued=130,review_after=100,
+                paired=dict(v3=metric,v5=dict(metric,accuracy=.63,brier=.22,logloss=.64),market=metric),
+                picks=dict(v3=dict(n=15),v5=dict(n=18)),passed=None)
+
+
 def hb():
     return dict(offline_only=True, published=False, model_version='baseline-v1',
                 eligible_matches=120, test_draws=5, accuracy_1x2=.64, log_loss_1x2=.7,
@@ -33,23 +40,26 @@ def hb():
 
 class DigestTests(unittest.TestCase):
     def test_three_existing_inputs(self):
-        d = build(ten(), tt(), hb(), tt_observed_at=STAMP, hb_observed_at=STAMP, now=NOW)
+        d = build(ten(), tt(), hb(), tt_observed_at=STAMP, hb_observed_at=STAMP, tt_paired=pair(), now=NOW)
         self.assertFalse(d['promotion_authorized'])
         a,b,c = d['sports']
         self.assertEqual(a['decision'], 'REVIEW')
-        self.assertEqual(b['reason'], 'different_rules_unpaired')
-        self.assertEqual(b['thresholds'], {'production':.72,'candidate':.60})
-        self.assertEqual(b['metrics']['production']['accuracy'], .73)
+        self.assertEqual(b['reason'], 'awaiting_existing_sample')
+        self.assertEqual(b['settled_v5_picks'], 18)
+        self.assertEqual(b['metrics']['production']['accuracy'], .6)
+        self.assertEqual(b['top_selections']['v3_72']['wins'],73)
+        self.assertIsNone(b['top_selections']['v5_72'])
         self.assertEqual(c['reason'], 'offline_baseline_only')
         self.assertIsNone(c['champion'])
         self.assertEqual(c['metrics']['offline_baseline']['sample'], 120)
 
     def test_compact_text_shows_three_sports_no_approval_command(self):
-        d = build(ten(), tt(), hb(), tt_observed_at=STAMP, hb_observed_at=STAMP, now=NOW)
+        d = build(ten(), tt(), hb(), tt_observed_at=STAMP, hb_observed_at=STAMP, tt_paired=pair(), now=NOW)
         lines = render_text(d).splitlines()
         self.assertEqual(len(lines), 4)
         self.assertIn("NA KONTROLU", lines[1])
-        self.assertIn("neporovnateľné", lines[2])
+        self.assertIn("120 párov", lines[2])
+        self.assertIn("V5 72 % —", lines[2])
         self.assertIn("offline", lines[3])
         self.assertNotIn("NASADIŤ", render_text(d))
 
@@ -72,12 +82,31 @@ class DigestTests(unittest.TestCase):
         r=ten(); r['shadow']['settled']=211
         self.assertEqual(build(r, now=NOW)['sports'][0]['reason'], 'invalid_evidence')
 
-    def test_tt_requires_verified_time_and_never_promotes_unpaired(self):
+    def test_tt_requires_verified_time_and_existing_paired_gate(self):
         self.assertEqual(build(tt=tt(), now=NOW)['sports'][1]['reason'], 'stale_or_unverified_report_time')
         r=tt(); r['rules'][TT_CHAMPION]['wins']=101
-        self.assertEqual(build(tt=r, tt_observed_at=STAMP, now=NOW)['sports'][1]['reason'], 'invalid_evidence')
+        self.assertIsNone(build(tt=r, tt_observed_at=STAMP, now=NOW)['sports'][1]['top_selections'])
         r=tt(); r['rules'][TT_CHAMPION].update(n=0,wins=0)
-        self.assertIsNone(build(tt=r, tt_observed_at=STAMP,now=NOW)['sports'][1]['metrics']['production']['accuracy'])
+        self.assertEqual(build(tt=r, tt_observed_at=STAMP,now=NOW)['sports'][1]['reason'], 'paired_evidence_missing')
+        g=pair(); g['passed']=True
+        self.assertEqual(build(tt_paired=g,tt_observed_at=STAMP,now=NOW)['sports'][1]['reason'], 'invalid_evidence')
+        g['picks']['v5']['n']=100
+        self.assertEqual(build(tt_paired=g,tt_observed_at=STAMP,now=NOW)['sports'][1]['decision'], 'REVIEW')
+        g['paired']['v5']['n']=119
+        self.assertEqual(build(tt_paired=g,tt_observed_at=STAMP,now=NOW)['sports'][1]['reason'], 'invalid_evidence')
+
+    def test_tt_72_slice_is_subset_not_gate(self):
+        start='2027-01-02T06:00:00+00:00'; observed='2027-01-02T06:30:00+00:00'
+        picks={'a': dict(start=start,ids=['p1','p2'],probability=.73,side=0),
+               'b': dict(start=start,ids=['p1','p2'],probability=.72,side=0),
+               'c': dict(start=start,ids=['p1','p2'],probability=.71,side=0)}
+        cards={'a':['a',start,None,None,3,1,None,'final','p1','p2',observed],
+               'b':['b',start,None,None,3,1,None,'final','p2','p1',observed],
+               'c':['c',start,None,None,3,1,None,'final','p1','p2',observed]}
+        d=build(tt=tt(),tt_paired=pair(),tt_shadow=[dict(rule=TT_SHADOW,picks=picks)],
+                tt_cards=cards,tt_observed_at=STAMP,now=NOW)['sports'][1]
+        self.assertEqual(d['top_selections']['v5_72'],dict(settled=2,wins=1,pending=0))
+        self.assertEqual(d['decision'],'KEEP')
 
     def test_hb_report_is_not_serving_model(self):
         r=hb(); r['published']=True
@@ -87,9 +116,9 @@ class DigestTests(unittest.TestCase):
 
     def test_bad_sport_does_not_hide_healthy_other_sport(self):
         r=copy.deepcopy(ten()); r['shadow']['production']['accuracy']=2
-        d=build(r,tt(),hb(),tt_observed_at=STAMP,hb_observed_at=STAMP,now=NOW)
+        d=build(r,tt(),hb(),tt_observed_at=STAMP,hb_observed_at=STAMP,tt_paired=pair(),now=NOW)
         self.assertEqual(d['sports'][0]['reason'],'invalid_evidence')
-        self.assertEqual(d['sports'][1]['reason'],'different_rules_unpaired')
+        self.assertEqual(d['sports'][1]['reason'],'awaiting_existing_sample')
         self.assertEqual(d['sports'][2]['reason'],'offline_baseline_only')
 
 
