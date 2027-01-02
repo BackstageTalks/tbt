@@ -37,6 +37,11 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(audit['api_qualified'],1)
         self.assertEqual(r,before)
 
+    def test_propline_classical_book_only(self):
+        good=ace(odds_source="propline",provider_id=2,odds_bookmaker="Pinnacle")
+        bad=ace(odds_source="propline",provider_id=2,odds_bookmaker="PrizePicks")
+        self.assertEqual(policy.filter_new_aces([good,bad],[],NOW)[0],[good])
+
     def test_synthetic_wrong_source_placeholder_and_time_rejected(self):
         bad=[ace(odds_source='blinq_statistical',provider_id=0),ace(odds=2.0),
              ace(odds_source='pulse_sk',provider_id=5),ace(price_contract='player_superiority'),
