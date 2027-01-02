@@ -148,18 +148,17 @@ def check_panel(page, width):
     assert 'tt' in shown() and 'info' not in shown() and 'live' not in shown(), shown()
     for status in ('trial', 'expired'):
         page.evaluate(ACCOUNT, ['elite', status, None])
-        assert 'tt' not in shown() and 'hb' not in shown(), (status, shown())
-    # Zobrazenie comes first: without access there is no icon and no setting for it; access gives both back,
-    # with the member's own choice untouched.
+        assert 'tt' in shown(), (status, shown())  # shown by Admin: a padlocked offer, no access
+    # Without access a shown TT stays with its padlock, without Admin's lock; the member may still hide it.
     page.evaluate("()=>{delete countTest.state.ui.dashboard.mobile_panel}")
     page.evaluate(ACCOUNT, ['elite', 'active', dict(order=[], hidden=['info'])])
     tt = "on=>{const d=countTest.state.ui.dashboard;d.tt_hub={...d.tt_hub,access:{...d.tt_hub?.access,elite:on}};countTest.refreshTopPlanCta();}"
     page.evaluate(tt, False)
-    assert 'tt' not in shown() and 'info' not in shown(), shown()
+    assert 'tt' in shown() and 'info' not in shown(), shown()
     dialog(True)
-    assert panel.locator('[data-panel-item=tt]').count() == 0 and panel.locator('[data-panel-item=info]').count() == 1
+    assert panel.locator('[data-panel-item=tt]').is_enabled() and panel.locator('[data-panel-item=info]').count() == 1
     dialog(False)
-    # Shown and locked by Admin: the icon returns with its padlock and offers the upgrade; its row is grey.
+    # Hidden by Admin: no icon. Shown and locked: the icon has its padlock and offers the upgrade; its row is grey.
     lock = "([hidden,locked])=>{countTest.state.ui.dashboard.mobile_panel={elite:{order:['live','upgrade','tt','hb','info'],hidden,locked}};countTest.refreshTopPlanCta();}"
     page.evaluate(lock, [['tt'], ['tt']])
     assert 'tt' not in shown(), shown()
@@ -224,7 +223,7 @@ def check_admin(browser, width):
     # The preview follows the access rules of the real header.
     page.evaluate("""()=>{const u=countTest.state.ui;u.notifications={enabled:true,live_min_level:'legend'};
       u.dashboard.tt_hub={...u.dashboard.tt_hub,access:{rookie:false}};u.dashboard.handball_hub={...u.dashboard.handball_hub,enabled:false};}""")
-    for plan, expected in dict(expired=['upgrade'], rookie=['upgrade', 'info'], pro=['upgrade', 'tt', 'info'],
+    for plan, expected in dict(expired=['upgrade', 'tt'], rookie=['upgrade', 'tt', 'info'], pro=['upgrade', 'tt', 'info'],
                                legend=['live', 'upgrade', 'tt', 'info'], goat=['live', 'tt', 'info']).items():
         level(plan)
         # Every level lists all ten icons; the ones after the quick icons follow the access rules too.
@@ -334,7 +333,7 @@ def check_level_preview(browser, width):
     page.locator('[data-admin-plan-chip=goat]').click()
     button.click()
     bar.locator('select').select_option('rookie')
-    assert page.evaluate("countTest.state.previewPlan") == 'rookie' and page.locator('#ttNavLink').is_hidden()
+    assert page.evaluate("countTest.state.previewPlan") == 'rookie' and page.locator('#ttNavLink .comparator-access-lock').is_visible()
     # A sport open in one level closes when the next level has no access to it.
     for plan in ('expired', 'rookie'):
         for sport in ('tt', 'handball', 'resultstt', 'resultshandball'):
@@ -344,7 +343,7 @@ def check_level_preview(browser, width):
             bar.locator('select').select_option('elite')
             assert page.url.endswith('#' + sport), page.url
             bar.locator('select').select_option(plan)
-            assert page.url.endswith('#predictions') and page.locator('#ttNavLink').is_hidden(), (plan, sport, page.url)
+            assert page.url.endswith('#predictions') and page.locator('#ttNavLink .comparator-access-lock').is_visible() == (plan == 'rookie'), (plan, sport, page.url)
     # Results rendered for one level are not reused for the next.
     page.evaluate("()=>{const f=countTest.state.feed;f.results_snapshot='s1';f.results=f.results||[];history.pushState(null,'','#results');}")
     bar.locator('select').select_option('goat')
@@ -441,6 +440,25 @@ def check_teaser(browser, width):
     page.evaluate("()=>{delete countTest.state.feed.entitlements;repaint();}")
     for icon, css in nodes.items():
         teaser(icon, css, 'PLATINUM' if icon == 'live' else 'SILVER')
+    # The owner's published Silver of 2 January 2027: shown, not locked, no access. TT and handball keep the padlock, other icons go.
+    page.evaluate(ACCOUNT, ['pro', 'active', None])
+    page.evaluate("""()=>{const d=countTest.state.ui.dashboard,none={rookie:false,pro:false,elite:true,legend:true,goat:true};
+      d.tt_hub.access=none;d.handball_hub.access=none;d.comparator.plans.pro=false;
+      d.mobile_panel.pro={order:d.mobile_panel.rookie.order,hidden:['projects'],locked:['upgrade','info']};repaint();}""")
+    for icon in ('tt', 'hb'):
+        teaser(icon, nodes[icon], 'GOLD')
+    assert not page.locator(nodes['compare']).is_visible()
+    if os.getenv('BLINQ_SHOTS'):
+        page.evaluate("document.querySelector('#accessHint').hidden=true")
+        page.screenshot(path=f"{os.environ['BLINQ_SHOTS']}/silver-{width}.png", clip=dict(x=0, y=0, width=width, height=72))
+    page.evaluate("()=>{countTest.state.ui.dashboard.mobile_panel.pro.hidden=['tt','hb'];repaint();}")
+    assert not page.locator(nodes['tt']).is_visible() and not page.locator(nodes['hb']).is_visible()
+    page.evaluate("()=>{const d=countTest.state.ui.dashboard;d.mobile_panel.pro.hidden=[];d.tt_hub.access={};d.handball_hub.access={};repaint();}")
+    for icon in ('tt', 'hb'):
+        assert page.locator(nodes[icon]).is_visible() and page.locator(nodes[icon] + ' .comparator-access-lock').is_hidden()
+    page.evaluate("""()=>{const d=countTest.state.ui.dashboard;d.tt_hub.access={rookie:false};d.handball_hub.access={rookie:false};d.comparator.plans.pro=true;}""")
+    page.evaluate(ACCOUNT, ['rookie', 'active', None])
+    page.evaluate("repaint()")
     if os.getenv('BLINQ_SHOTS'):
         page.evaluate("document.querySelector('#accessHint').hidden=true")
         page.screenshot(path=f"{os.environ['BLINQ_SHOTS']}/teaser-{width}.png", clip=dict(x=0, y=0, width=width, height=72))
