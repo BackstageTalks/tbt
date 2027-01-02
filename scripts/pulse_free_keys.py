@@ -6,6 +6,7 @@ import time
 
 FLAG = "BLINQ_PULSE_FREE_KEYS"
 LIMIT = 500
+MORNING_PAGES = 4  # pages of one bookmaker in a full morning read, kept for every coming morning
 KEY = "PULSE_PRO"
 SLOTS = {
     "tipsport": "PULSE_TENNIS_TIPSPORT",
@@ -26,12 +27,20 @@ def enabled(env=None):
 def settings(env):
     raw = env.get("PULSE_TENNIS_BOOKS", "").strip() or "tipsport,fortuna-sk"
     books = tuple(v.strip() for v in raw.split(","))
-    if not books or len(books) > 2 or len(set(books)) != len(books) or not set(books) <= SLOTS.keys():
+    if not books or len(set(books)) != len(books) or not set(books) <= SLOTS.keys():
         raise ValueError("Invalid configured tennis bookmaker list")
     book = env.get("PULSE_TENNIS_BOOK", "").strip() or "all"
+    if book == "first":  # hourly daytime read: the next 30 matches of every bookmaker, one call per key
+        return books, 1
     if book != "all" and book not in books:
         raise ValueError("Requested bookmaker is not configured")
     return books if book == "all" else (book,), 4 if book == "all" else 1
+
+
+def reserve(utc):
+    """Calls one bookmaker needs for the full reads of the mornings still to come this month."""
+    from calendar import monthrange
+    return MORNING_PAGES * (monthrange(utc.year, utc.month)[1] - utc.day)
 
 
 def credentials(env):
@@ -90,10 +99,16 @@ def collect(state, now, get, pause=time.sleep, clock=None, env=None):
             report[book]["status"] = "duplicate_key"
         elif not values[slot]:
             report[book]["status"] = "missing_key"
-    waiting = [book for book in books if report[book]["status"] == "ok"]
     # Validate selected ledgers before any provider request.
     for slot in calls:
         _used(state, slot, month)
+    if page_cap == 1:
+        # A daytime read never spends what its own key needs for the coming mornings.
+        sharing = {slot: sum(other == slot for other in slot_for.values()) for slot in calls}
+        for book in books:
+            if report[book]["status"] == "ok" and _used(state, slot_for[book], month) + reserve(utc) * sharing[slot_for[book]] >= LIMIT:
+                report[book]["status"] = "morning_reserved"
+    waiting = [book for book in books if report[book]["status"] == "ok"]
 
     def read(book, page):
         slot = slot_for[book]

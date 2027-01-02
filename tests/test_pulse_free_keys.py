@@ -49,11 +49,52 @@ class FreeKeysTests(TestCase):
         self.assertEqual(free.settings(ENV), ((TIP, FORT), 4))
         self.assertEqual(free.settings({**ENV, "PULSE_TENNIS_BOOK": FORT}), ((FORT,), 1))
         self.assertEqual(free.settings({**ENV, "PULSE_TENNIS_BOOKS": "nike-sk,fortuna-sk"}), (("nike-sk", FORT), 4))
-        for bad in ("tipsport,tipsport", "not-a-book", "tipsport,fortuna-sk,nike-sk"):
+        for bad in ("tipsport,tipsport", "not-a-book"):
             with self.assertRaises(ValueError):
                 free.settings({**ENV, "PULSE_TENNIS_BOOKS": bad})
         with self.assertRaises(ValueError):
             free.settings({**ENV, "PULSE_TENNIS_BOOK": "nike-sk"})
+
+    def test_first_reads_one_page_of_three_books_on_their_own_keys(self):
+        env = {**ENV, "PULSE_TENNIS_NIKE": "synthetic-n", "PULSE_TENNIS_BOOKS": "tipsport,fortuna-sk,nike-sk"}
+        self.assertEqual(free.settings(env), ((TIP, FORT, "nike-sk"), 4))
+        calls = []
+
+        def get(*args):
+            calls.append(args)
+            return {"events": [], "hasNextPage": True}
+
+        result = self.run_collect(Store(), get, {**env, "PULSE_TENNIS_BOOK": "first"})
+        self.assertEqual(calls, [(TIP, 1, "synthetic-t"), (FORT, 1, "synthetic-f"), ("nike-sk", 1, "synthetic-n")])
+        self.assertEqual({pool: row["calls"] for pool, row in result["accounts"].items()},
+                         {"pulseTennisTipsport": 1, "pulseTennisFortuna": 1, "pulseTennisNike": 1})
+
+    def test_daytime_read_keeps_the_coming_mornings(self):
+        day = datetime(2027, 1, 11, 12, tzinfo=UTC)  # twenty mornings to come: 80 calls a key
+        for used, expected in ((419, 1), (420, 0)):
+            state = Store({"free_usage": {T: {"2027-01": used}}})
+            get = mock.Mock(return_value={"events": [], "hasNextPage": False})
+            env = {**ENV, "PULSE_TENNIS_BOOK": TIP}
+            result = free.collect(state, day, get, pause=lambda _: None, env=env)
+            self.assertEqual((get.call_count, result["books"][TIP]["status"]), (expected, "ok" if expected else "morning_reserved"))
+            morning = mock.Mock(return_value={"events": [], "hasNextPage": False})
+            free.collect(state, day, morning, pause=lambda _: None, env={**ENV})
+            self.assertEqual(morning.call_count, 2)
+        shared = Store({"free_usage": {free.KEY: {"2027-01": 340}}})
+        get = mock.Mock()
+        result = free.collect(shared, day, get, pause=lambda _: None, env={free.KEY: "synthetic-fallback", "PULSE_TENNIS_BOOK": "first"})
+        get.assert_not_called()
+
+    def test_hourly_half_day_fits_the_month(self):
+        """Twelve hourly reads and a four-page morning read every day of a 31-day month stay within one key."""
+        state, seen = Store(), []
+        for d in range(1, 32):
+            for book, hours in (("all", (4,)), ("first", range(7, 19))):
+                for hour in hours:
+                    free.collect(state, datetime(2027, 1, d, hour, tzinfo=UTC), lambda *a: seen.append(a) or {"events": [], "hasNextPage": True},
+                                 pause=lambda _: None, env={T: "synthetic-t", "PULSE_TENNIS_BOOKS": TIP, "PULSE_TENNIS_BOOK": book})
+        self.assertEqual(len(seen), 31 * (4 + 12))
+        self.assertEqual(state.data["free_usage"][T]["2027-01"], 496)
 
     def test_morning_hard_cap_independent(self):
         state = Store({"free_usage": {T: {"2026-12": 499}}})

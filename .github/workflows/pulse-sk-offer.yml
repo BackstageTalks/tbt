@@ -20,7 +20,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   collect:
-    if: github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main'
+    # With one key per bookmaker the external cron reads hourly (book=first); the GitHub schedule would only spend twice.
+    if: github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.BLINQ_PULSE_FREE_KEYS != 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 40  # fifteen pages, each with one retry a minute later and a 40-second network limit
     steps:
