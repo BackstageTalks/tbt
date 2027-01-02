@@ -157,3 +157,25 @@ def test_strict_zero_quarantine_current_cdb_baseline(tmp_path, monkeypatch):
     assert not report["production_mutated"]
     assert report["api_requests"] == 0
     assert out.exists()
+
+
+def test_core_target_uses_exact_denominator_and_keeps_unknown():
+    stats = {f"p{i}_{field}": 0 for i in (1, 2)
+             for field in ("service_points_won", "return_points_won")}
+    rows = [_match(str(i), 2020, "wta", stats) for i in range(98)]
+    itf = _match("excluded", 2021, "atp", {})
+    itf.provider_payload = {"_tbt_source_category_id": 785}
+    rows.extend([itf, _match("old", 2019, "wta", {}),
+                 _match("partial", 2025, "atp", {"p1_return_points_won": 0}),
+                 _match("unknown", 2026, "atp", {})])
+    result = coverage(iter(rows))["core_2020_2026"]
+    assert result["excluding_itf_like_including_unclassified"] == {
+        "matches": 100, "core_complete_matches": 98, "needed_for_99": 1,
+        "core_complete_pct": 98.0}
+    assert sum(r["matches"] for r in result["year_tour_scope"]) == 101
+    assert "excluded" not in json.dumps(result)
+    for n, expected in ((0, None), (1, 100.0)):
+        part = coverage(rows[:n])["core_2020_2026"]["excluding_itf_like_including_unclassified"]
+        assert part["core_complete_pct"] == expected
+        assert part["needed_for_99"] == 0
+    assert coverage([itf])["core_2020_2026"]["year_tour_scope"][0]["needed_for_99"] == 1
