@@ -10,9 +10,13 @@ from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
 import json
+import logging
+import math
 import os
 import re
 import time
+from zoneinfo import ZoneInfo
+from urllib.parse import urlsplit
 
 from .admin_storage import AdminStorageUnavailable
 from .feed import _betting_day_key
@@ -144,6 +148,205 @@ def stage_intraday(table, *, day: str, keys, now: datetime) -> bool:
     })
 
 
+ACE_PREFIX = INTRADAY_PREFIX + "ace-"
+ACE_FIXTURES = "ace-intraday-fixtures"
+ACE_MIN_LEAD = timedelta(minutes=2)
+ACE_SK_BOOKS = {"Niké", "Tipsport", "Fortuna SK"}
+_LOCAL = ZoneInfo("Europe/Bratislava")
+
+
+def ace_intraday_enabled() -> bool:
+    """Opt in separately from the existing generic TEN offer channel."""
+    return os.getenv("BLINQ_ACES_INTRADAY_PUSH_ENABLED") == "true"
+
+
+def _ace_intraday_row(row):
+    return (isinstance(row, dict) and row.get("market") == "aces"
+            and row.get("publication_source") == "intraday")
+
+
+def _number(value):
+    if isinstance(value, bool):
+        return None
+    try:
+        result = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return result if math.isfinite(result) else None
+
+
+def _ace_details(row, *, now):
+    """Only the exact locally-priced player O/U issue, never an API-only quote."""
+    if not _ace_intraday_row(row) or row.get("locked") is True:
+        return None
+    start = _utc(row.get("scheduled_at"))
+    observed = _utc(row.get("intraday_published_at"))
+    captured = _utc(row.get("captured_at"))
+    provider_start = _utc(row.get("odds_scheduled_at"))
+    line, odds = _number(row.get("market_line")), _number(row.get("odds"))
+    source, book = row.get("odds_source"), row.get("odds_bookmaker")
+    if (not start or not observed or not captured or not provider_start
+            or not captured <= observed <= now < min(start, provider_start)
+            or now - observed > MAX_AGE
+            or min(start, provider_start) <= now + ACE_MIN_LEAD
+            or abs(start - provider_start) > timedelta(minutes=30)
+            or betting_day(observed) != betting_day(now)
+            or betting_day(start) != betting_day(now)
+            or row.get("price_status") != "priced_projection"
+            or row.get("price_contract") != "player_total_ou"
+            or row.get("odds_contract_version") != "ace_df_real_api_v1"
+            or row.get("ou_side") not in {"over", "under"}
+            or line is None or not 0.5 <= line <= 99.5 or line % 1 != 0.5
+            or odds is None or not 1.50 <= odds <= 100 or odds == 2
+            or not row.get("odds_provider_event_id") or not row.get("odds_market_id")):
+        return None
+    if source == "pulse_sk":
+        if (row.get("provider_id") != 5 or book not in ACE_SK_BOOKS or line > 40.5
+                or observed - captured > timedelta(hours=8)):
+            return None
+    elif source == "fortuna_sk":
+        pair = row.get("odds_pair")
+        digest = row.get("odds_source_sha256")
+        over_id, under_id = row.get("odds_over_option_id"), row.get("odds_under_option_id")
+        try:
+            url = urlsplit(str(row.get("odds_source_url") or ""))
+            parts = url.path.strip("/").split("/")
+        except ValueError:
+            return None
+        if (row.get("provider_id") != 4 or book != "Fortuna SK"
+                or observed - captured > timedelta(hours=24)
+                or not re.fullmatch(r"ufo:mtch:[A-Za-z0-9-]+", str(row.get("odds_provider_event_id") or ""))
+                or not re.fullmatch(r"ufo:mkt:[A-Za-z0-9-]+", str(row.get("odds_market_id") or ""))
+                or not isinstance(pair, dict) or set(pair) != {"over", "under"}
+                or not isinstance(digest, str) or not HEX_DIGEST.fullmatch(digest)
+                or not isinstance(over_id, str) or not over_id.strip()
+                or not isinstance(under_id, str) or not under_id.strip() or over_id == under_id
+                or url.scheme != "https" or url.netloc != "www.ifortuna.sk"
+                or url.query or url.fragment or "%" in url.path or ".." in url.path
+                or len(parts) < 5 or parts[:2] != ["stavkovanie", "tenis"]
+                or _number(pair.get(row["ou_side"])) != odds
+                or any(not 1.01 <= (_number(pair.get(side)) or 0) <= 100 for side in ("over", "under"))):
+            return None
+    else:
+        return None
+
+    event_id = str(row.get("event_id") or "").strip()
+    ids, names = [], []
+    for slot in ("player1", "player2"):
+        player = row.get(slot)
+        if not isinstance(player, dict):
+            return None
+        player_id = str(player.get("id") or "").strip()
+        name = player.get("name")
+        if not player_id or not isinstance(name, str) or not name.strip() or len(name) > 120:
+            return None
+        ids.append(player_id)
+        names.append(" ".join(name.split()))
+    if not event_id or ids[0] == ids[1] or str(row.get("selection_id") or "") not in ids:
+        return None
+    # Ignore price, line, selection and scheduled time for durable once-per-match
+    # dedup. A later same-fixture revision must not produce a second alert.
+    fixture = sha256("\0".join((event_id, *sorted(ids), "aces")).encode()).hexdigest()
+    return {"fixture": fixture, "observed": observed.isoformat(),
+            "start": start.isoformat(), "expires_at": min(start, provider_start).isoformat(), "players": names}
+
+
+def stage_intraday_aces(table, *, day, feed, visible_keys, prior, now):
+    """Route new individual ACE additions away from generic notices.
+
+    As with the existing offer outbox, stage before authority persist; actual
+    dispatch requires independent authority read-back and recipient visibility.
+    Prior proof and the exact key delta prevent historical/backfill notifications
+    if this feature is newly enabled. Other market notifications are unchanged.
+    """
+    from .issued_authority import row_authority_key
+
+    remaining = set(visible_keys)
+    if not ace_intraday_enabled() or not intraday_enabled():
+        return remaining
+    candidates = []
+    for row in feed.get("ace_picks") or []:
+        if not _ace_intraday_row(row):
+            continue
+        try:
+            key = row_authority_key(row, "ace_picks")
+        except (TypeError, ValueError):
+            continue
+        if key in remaining:
+            remaining.remove(key)
+            candidates.append((key, row))
+    if (not candidates or day != betting_day(now) or feed.get("daily_offer_day") != day
+            or feed.get("stale") or not isinstance(prior, dict)
+            or prior.get("confirmed_only") is not True or prior.get("betting_day") != day
+            or not isinstance(prior.get("keys"), list)):
+        return remaining
+
+    previous = set(prior["keys"])
+    part = _partition(day)
+    # A generic notice staged before flag activation already owns its keys.
+    # Do not create a second dedicated notice even after that older notice expires.
+    old = set()
+    try:
+        for event in table.query_entities(query_filter=f"PartitionKey eq '{part}'"):
+            event_key = str(event.get("RowKey") or "")
+            if event_key == EVENT_ROW or (event_key.startswith(INTRADAY_PREFIX)
+                                         and not event_key.startswith(ACE_PREFIX)):
+                old.update(_keys(json.loads(event["keys_json"])))
+    except Exception:
+        # Without previous notice receipts do not gamble on a duplicate, but
+        # preserve the ordinary outbox for unrelated new markets.
+        logging.warning("ACE notification prior outbox unavailable", exc_info=False)
+        return remaining
+    by_fixture = {}
+    for key, row in candidates:
+        if key in previous or key in old:
+            continue
+        detail = _ace_details(row, now=now)
+        if detail is not None:
+            by_fixture.setdefault(detail["fixture"], []).append((key, detail))
+    for fixture, matches in by_fixture.items():
+        # Ambiguous rows for the same fixture fail closed, not list-order selection.
+        if len(matches) != 1:
+            continue
+        key, detail = matches[0]
+        try:
+            # The match marker is global, not keyed by the betting day. Only an
+            # interrupted creation of the exact same day/key may be recovered.
+            marker = {"PartitionKey": ACE_FIXTURES, "RowKey": fixture,
+                      "day": day, "key": key}
+            if not _try_create(table, marker):
+                existing = _get(table, ACE_FIXTURES, fixture)
+                if not existing or existing.get("day") != day or existing.get("key") != key:
+                    continue
+            _try_create(table, {
+                "PartitionKey": part, "RowKey": ACE_PREFIX + fixture,
+                "created_at": now.astimezone(timezone.utc).isoformat(),
+                "keys_json": json.dumps(_keys([key])),
+                "observed_at": detail["observed"], "start": detail["start"], "expires_at": detail["expires_at"],
+                "players_json": json.dumps(detail["players"], ensure_ascii=False),
+            })
+        except Exception:
+            logging.warning("ACE notification stage unavailable", exc_info=False)
+    return remaining
+
+
+def current_ace_keys(feed, *, now):
+    from .issued_authority import row_authority_key
+
+    if (not ace_intraday_enabled() or not intraday_enabled()
+            or feed.get("stale") or feed.get("daily_offer_day") != betting_day(now)):
+        return set()
+    keys = set()
+    for row in feed.get("ace_picks") or []:
+        if _ace_details(row, now=now) is None:
+            continue
+        try:
+            keys.add(row_authority_key(row, "ace_picks"))
+        except (TypeError, ValueError):
+            continue
+    return keys
+
+
 def morning_staged(table, day: str) -> bool:
     return _get(table, _partition(day), EVENT_ROW) is not None
 
@@ -160,6 +363,8 @@ def _pending_events(table, part):
     for row in rows or []:
         key = str(row.get("RowKey") or "")
         if key.startswith(INTRADAY_PREFIX) and "keys_json" in row:
+            if key.startswith(ACE_PREFIX) and not (ace_intraday_enabled() and intraday_enabled()):
+                continue
             events.append(row)
     return events
 
@@ -175,7 +380,7 @@ def _record_result(table, row, state):
 
 
 def drain(table, *, now: datetime, serving_day: str, verified_visible_keys,
-          recipients, recheck, send, clock=None) -> dict:
+          recipients, recheck, send, clock=None, verified_ace_keys=None) -> dict:
     """Drain only a staged event proven current by a fresh serving read-back.
 
     recipients() supplies explicit offer-channel subscribers. recheck() returns
@@ -201,6 +406,8 @@ def drain(table, *, now: datetime, serving_day: str, verified_visible_keys,
         # announces its picks; a later overlapping set notifies only the rest.
         event_keys = set(_keys(json.loads(event["keys_json"])))
         visible = set(verified_visible_keys) - (covered if event.get("RowKey") != EVENT_ROW else set())
+        if str(event.get("RowKey") or "").startswith(ACE_PREFIX):
+            visible &= set(verified_ace_keys or ())
         created_at = _utc(event.get("created_at"))
         if created_at is not None and created_at <= now and now - created_at <= MAX_AGE:
             covered |= event_keys   # only a still-deliverable event announces its picks
@@ -221,6 +428,13 @@ def _payload(event, day, count):
     if event.get("RowKey") == EVENT_ROW:
         return {"type": "offer", "title": "BlinQ", "body": "Nová ponuka je dostupná.",
                 "url": "/#predictions", "tag": "blinq-offer-" + day}
+    if str(event.get("RowKey") or "").startswith(ACE_PREFIX):
+        start = _utc(event["start"])
+        players = json.loads(event["players_json"])
+        return {"type": "ace_added", "title": "Tenis · doplnené ESÁ",
+                "body": f"{start.astimezone(_LOCAL):%H:%M} · {players[0]} – {players[1]}",
+                "url": "/#predictions", "tag": "blinq-ace-" + event["RowKey"][len(ACE_PREFIX):len(ACE_PREFIX)+24],
+                "expires_at": event["expires_at"]}
     body = "Pribudla nová predikcia." if count == 1 else f"Pribudli nové predikcie ({count})."
     return {"type": "offer", "title": "BlinQ", "body": body,
             "url": "/#predictions", "tag": "blinq-" + str(event.get("RowKey"))[:32]}
@@ -232,6 +446,16 @@ def _drain_event(table, event, *, part, day, now, verified_visible_keys,
     if created is None or now < created or now - created > MAX_AGE:
         return {"status": "expired_or_invalid", "attempts": 0}
     initial = _keys(json.loads(event["keys_json"]))
+    is_ace = str(event.get("RowKey") or "").startswith(ACE_PREFIX)
+    expiry, consent_boundary = created + MAX_AGE, created
+    if is_ace:
+        start, observed = _utc(event.get("start")), _utc(event.get("observed_at"))
+        cutoff = _utc(event.get("expires_at"))
+        if (not ace_intraday_enabled() or not intraday_enabled() or not start or not observed or not cutoff
+                or cutoff > start or observed > created or now >= cutoff or len(initial) != 1):
+            return {"status": "expired_or_invalid", "attempts": 0}
+        expiry = min(expiry, cutoff)
+        consent_boundary = observed
     # The board can only add to an immutable offer. If some original picks
     # started, do not claim a notice for an empty or wholly replaced board.
     active = set(verified_visible_keys).intersection(initial)
@@ -243,14 +467,14 @@ def _drain_event(table, event, *, part, day, now, verified_visible_keys,
         if counts["attempts"] >= budget or time.monotonic() >= deadline:
             break
         checked = clock()
-        remaining = int((created + MAX_AGE - checked).total_seconds())
-        if betting_day(checked) != day or remaining <= 1 or time.monotonic() >= deadline:
+        remaining = int((expiry - checked).total_seconds())
+        if betting_day(checked) != day or remaining <= (60 if is_ace else 1) or time.monotonic() >= deadline:
             break
         if row.get("PartitionKey") != OFFER_PARTITION:
             continue
         endpoint_id = row.get("RowKey")
         consented = _utc(row.get("updated_at"))
-        if not isinstance(endpoint_id, str) or not HEX_DIGEST.fullmatch(endpoint_id) or not consented or consented > created:
+        if not isinstance(endpoint_id, str) or not HEX_DIGEST.fullmatch(endpoint_id) or not consented or consented > consent_boundary:
             continue
         delivery_key = "recipient-" + sha256((day + "\0" + endpoint_id).encode()).hexdigest()
         if event.get("RowKey") != EVENT_ROW:
@@ -268,8 +492,8 @@ def _drain_event(table, event, *, part, day, now, verified_visible_keys,
             counts["ineligible"] += 1
             continue
         checked = clock()
-        remaining = int((created + MAX_AGE - checked).total_seconds())
-        if betting_day(checked) != day or remaining <= 1 or time.monotonic() >= deadline:
+        remaining = int((expiry - checked).total_seconds())
+        if betting_day(checked) != day or remaining <= (60 if is_ace else 1) or time.monotonic() >= deadline:
             break
         claim = {"PartitionKey": part, "RowKey": delivery_key, "state": "dispatching",
                  "claimed_at": checked.astimezone(timezone.utc).isoformat()}
