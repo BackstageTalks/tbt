@@ -6828,17 +6828,23 @@
         :id==='upgrade'&&plan==='goat'&&!safeExternalUrl(state.ui?.plans?.goat?.url||'')?'chýba platobný odkaz na predĺženie, doplň ho v Členstvách'
         :id==='hb'&&hbHub().enabled!==true?'zapni v Hádzaná karty':'';
       const where=place[id],shut=closed.includes(id),teaser=!blocked&&shut&&panelTeaser(id,{hidden,locked}),off=blocked||(shut&&!teaser?`bez prístupu, zapni v ${where}`:'');
-      return {id,teaser,off:off||(hidden.includes(id)?'skryté v tomto nastavení':''),fixed:locked.includes(id),warn:Boolean(off)||teaser,
-        status:teaser?(membershipHierarchy.includes(plan)?`So zámkom, ponúka upgrade. Prístup zapneš v ${where}`:'So zámkom, ponúka upgrade'):off?`Nezobrazí sa: ${off}${shut&&!blocked?'. Zobraziť ju ukáže so zámkom':''}`
+      const offer=teaser&&panelHasOffer(id,plan);
+      return {id,teaser,offer,off:off||(hidden.includes(id)?'skryté v tomto nastavení':''),fixed:locked.includes(id),warn:Boolean(off)||teaser,
+        status:teaser?(offer?'So zámkom, ponúka upgrade':'So zámkom, bez ponuky upgradu: žiadny vyšší level prístup nemá')+(membershipHierarchy.includes(plan)?`. Prístup zapneš v ${where}`:''):off?`Nezobrazí sa: ${off}${shut&&!blocked?'. Zobraziť ju ukáže so zámkom':''}`
           :id==='projects'?'Vidí ju iba člen skupiny':id==='upgrade'&&plan==='goat'?'Ukáže sa ako Predĺžiť, doživotnému účtu sa nezobrazí':where?`Prístup zapnutý v ${where}`:'Bez obmedzenia prístupu'};
     });
+  }
+  // Whether the padlock of this icon has an upgrade to offer: some higher level on sale opens it.
+  function panelHasOffer(id,plan){
+    const opens={live:x=>membershipAtLeast(x,notificationAudienceConfig().live_min_level),info:()=>true,tt:x=>ttPageOpen(x),hb:x=>hbPageOpen(x),results:x=>resultsAccessAllowed(x),compare:x=>comparatorPlanAllowed(x),bracket:x=>bracketPageAllowed(x)}[id];
+    return Boolean(opens&&higherUnlockPlan(opens,plan));
   }
   const adminPanelSvg=id=>document.querySelector(PANEL_NODES[id])?.querySelector('svg')?.outerHTML||'';
   function adminPanelPreview(plan){
     const icons=adminPanelIcons(plan),shown=icons.filter(x=>!x.off),name=x=>escapeHtml(panelLabel(x.id)),list=(title,items)=>items.length?`<li><strong>${title}:</strong> ${items.join(', ')}</li>`:'';
     const padlock='<i class="admin-panel-padlock"><svg viewBox="0 0 16 16"><rect x="3.7" y="7.2" width="8.6" height="6.2" rx="1.5"></rect><path d="M5.6 7.2V5.3a2.4 2.4 0 0 1 4.8 0v1.9"></path></svg></i>';
     return `<div class="admin-panel-preview" data-admin-panel-preview="${plan}"><div class="admin-panel-phone" role="group" aria-label="${escapeHtml(`Náhľad horného panela pre ${adminTierLabel(plan)}: ${shown.map(x=>panelLabel(x.id)).join(', ')||'bez ikon'}`)}"><img src="/assets/blinq_logo.svg" alt=""><div class="admin-panel-strip" tabindex="0" aria-label="Ikony, posúvajú sa do strany">${shown.map(x=>`<span class="admin-panel-icon is-${x.id}" data-admin-panel-icon="${x.id}" title="${name(x)}">${adminPanelSvg(x.id)||name(x)}${x.teaser?padlock:''}</span>`).join('')}</div><span class="admin-panel-avatar">B</span></div>
-      <ul class="admin-panel-notes">${list('Nezobrazí sa',icons.filter(x=>x.off).map(x=>`${name(x)} (${x.off})`))}${list('So zámkom, ponúka upgrade',icons.filter(x=>x.teaser).map(name))}${list('Používateľ nezmení',shown.filter(x=>x.fixed).map(name))}<li>Náhľad ukazuje predvolený stav vrátane nepublikovaných zmien a posúva sa prstom. Kto si nezamknuté ikony zmenil sám, má svoj výber.</li></ul></div>`;
+      <ul class="admin-panel-notes">${list('Nezobrazí sa',icons.filter(x=>x.off).map(x=>`${name(x)} (${x.off})`))}${list('So zámkom, ponúka upgrade',icons.filter(x=>x.teaser&&x.offer).map(name))}${list('So zámkom, bez ponuky upgradu',icons.filter(x=>x.teaser&&!x.offer).map(name))}${list('Používateľ nezmení',shown.filter(x=>x.fixed).map(name))}<li>Náhľad ukazuje predvolený stav vrátane nepublikovaných zmien a posúva sa prstom. Kto si nezamknuté ikony zmenil sám, má svoj výber.</li></ul></div>`;
   }
   function renderAdminPanel(){
     const selected=accessContexts.includes(state.adminPlan)?state.adminPlan:accessContexts[0];

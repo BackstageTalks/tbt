@@ -29,6 +29,10 @@ READ = """nodes=>{const rail=document.querySelector('#headerIconRail');return Ob
   const lock=[...n.querySelectorAll('.comparator-access-lock,.live-access-lock')].some(x=>{const r=x.getBoundingClientRect();return r.width>=11&&r.height>=11&&Number(getComputedStyle(x).opacity)>0});
   return [id,{lock,offer:id!=='upgrade'&&n.dataset.upgradePlan||''}]}))}"""
 
+CLOSE_ALL = """()=>{const s=countTest.state,u=s.ui,d=u.dashboard,off=Object.fromEntries(['rookie','pro','elite','legend','goat'].map(id=>[id,false]));
+  d.tt_hub.access=off;d.handball_hub.access=off;d.comparator={plans:{...off,expired:false}};d.bracket_page={plans:off};
+  Object.keys(off).forEach(id=>{u.elements.SIDEBAR_RESULTS.access[id]='locked';});countPanel.paintHB();countPanel.paintTTLock();countPanel.setRoute('predictions');countTest.refreshTopPlanCta();}"""
+
 
 def opens(level, access, icon):
     if icon in ('tennis', 'upgrade', 'projects'):
@@ -129,14 +133,23 @@ def main():
             # The Admin list and its picture say the same as the real header.
             for level, show, access, lock in product(LEVELS, (True, False), (True, False), (True, False)):
                 page.evaluate(SETUP, [level, show, access, lock, True])
+                # Once with every level above closed as well, where the Admin text must not promise an upgrade.
+                if not access and not lock:
+                    page.evaluate(CLOSE_ALL)
                 real = page.evaluate(READ, NODES)
                 page.evaluate("""level=>{const s=countTest.state;s.previewPlan=null;s.route='admin';s.adminTab='panel';s.adminPlan=level;window.box=window.box||document.body.appendChild(document.createElement('div'));box.innerHTML=countTest.renderAdminRoute();}""", level)
                 drawn = page.evaluate("()=>Object.fromEntries([...box.querySelectorAll('[data-admin-panel-icon]')].map(n=>[n.dataset.adminPanelIcon,Boolean(n.querySelector('.admin-panel-padlock'))]))")
+                rows = page.evaluate("()=>Object.fromEntries([...box.querySelectorAll('[data-admin-panel-item]')].map(n=>[n.dataset.adminPanelItem,n.querySelector('small').textContent]))")
+                notes = page.evaluate("()=>[...box.querySelectorAll('.admin-panel-notes li')].map(n=>n.textContent)")
                 page.evaluate("()=>{box.innerHTML='';countTest.state.route='predictions'}")
                 for icon in ALL:
                     if icon == 'projects':
                         continue
                     assert (icon in drawn) == bool(real[icon]) and drawn.get(icon, False) == bool(real[icon] and real[icon]['lock']), (width, level, show, access, lock, icon, drawn, real[icon])
+                    if real[icon] and real[icon]['lock']:
+                        says = 'So zámkom, ponúka upgrade' if real[icon]['offer'] else 'So zámkom, bez ponuky upgradu'
+                        assert rows[icon].startswith(says), (width, level, icon, rows[icon], real[icon])
+                        assert any(x.startswith(says + ':') for x in notes), (width, level, icon, notes)
                     checked += 1
             # Fail closed, never an upgrade offer: the server has not confirmed Results yet, or a module is off for everyone.
             page.evaluate(SETUP, ['elite', True, True, False, False])
