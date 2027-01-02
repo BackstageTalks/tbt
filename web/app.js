@@ -363,7 +363,7 @@
     // published runtime content readable while new public copy uses English as
     // the neutral source language for SK/CZ translation.
     en: {
-      'Preskočiť na obsah':'Skip to content','BlinQ potrebuje JavaScript.':'BlinQ requires JavaScript.','Dostupné od ELITE':'Available from ELITE','Upgrade pre plný prístup.':'Upgrade for full access.',
+      'Preskočiť na obsah':'Skip to content','BlinQ potrebuje JavaScript.':'BlinQ requires JavaScript.','Dostupné od ELITE':'Available from ELITE','Upgrade pre plný prístup':'Upgrade for full access',
       'Načítavam BlinQ Intelligence':'Loading BlinQ Intelligence','Načítavam model · dáta · dnešné predikcie':'Loading model · data · today’s predictions','Hlavná navigácia':'Main navigation','Rýchla navigácia':'Quick navigation',
       'Tenis':'Tennis','Predikcie':'Predictions','Účet':'Account','Člen':'Member','Aktívne':'Active','Admin centrum':'Admin center','Otvoriť menu účtu':'Open account menu','Odhlásiť sa':'Sign out','Ukončiť reláciu':'End this session','TENISOVÁ ANALYTIKA':'TENNIS INTELLIGENCE','Prehľad':'Dashboard','BlinQ prehľad':'BlinQ overview',
       'Dnešné predikcie':'Today’s predictions','Dnešný výber':'Today’s selection','TOP · VALUE · jeden board':'TOP · VALUE · one board','Zobraziť celú ponuku':'Show full offer','V tejto kategórii zatiaľ nie sú dostupné predikcie.':'No predictions are available in this category yet.',
@@ -413,7 +413,7 @@
       'Authentication response is invalid. Please try again.':'Přihlášení se nepodařilo ověřit. Zkus to znovu.',
       'Authentication request timed out.':'Čas pro přihlášení vypršel. Zkus to znovu.',
       'Network request failed.':'Připojení se nezdařilo. Zkontroluj internet a zkus to znovu.',
-      'Preskočiť na obsah':'Přeskočit na obsah','BlinQ potrebuje JavaScript.':'BlinQ potřebuje JavaScript.','Dostupné od ELITE':'Dostupné od ELITE','Upgrade pre plný prístup.':'Upgrade pro plný přístup.',
+      'Preskočiť na obsah':'Přeskočit na obsah','BlinQ potrebuje JavaScript.':'BlinQ potřebuje JavaScript.','Dostupné od ELITE':'Dostupné od ELITE','Upgrade pre plný prístup':'Upgrade pro plný přístup',
       'Načítavam BlinQ Intelligence':'Načítám BlinQ Intelligence','Načítavam model · dáta · dnešné predikcie':'Načítám model · data · dnešní predikce','Hlavná navigácia':'Hlavní navigace','Rýchla navigácia':'Rychlá navigace',
       'Predikcie':'Predikce','Účet':'Účet','Člen':'Člen','Aktívne':'Aktivní','Admin centrum':'Admin centrum','Otvoriť menu účtu':'Otevřít menu účtu','Odhlásiť sa':'Odhlásit se','Ukončiť reláciu':'Ukončit relaci','TENISOVÁ ANALYTIKA':'TENISOVÁ ANALYTIKA','Prehľad':'Přehled','BlinQ prehľad':'BlinQ přehled',
       'Dnešné predikcie':'Dnešní predikce','Dnešný výber':'Dnešní výběr','TOP · VALUE · jeden board':'TOP · VALUE · jeden board','Zobraziť celú ponuku':'Zobrazit celou nabídku','V tejto kategórii zatiaľ nie sú dostupné predikcie.':'V této kategorii zatím nejsou dostupné predikce.',
@@ -12637,8 +12637,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   function accessHintDetails(planId='elite',sectionLabel=''){
     const levelName=String(upgradePlanLabel(planId)||planId).replace(/^BlinQ\s+/i,'').toUpperCase();
     const section=String(sectionLabel||'').trim();
-    if(locale==='sk'&&section==='Výsledky')return {levelName,title:`Výsledky sú dostupné od úrovne ${levelName}.`,text:''};
-    return {levelName,title:lcopy(`Available from ${levelName}`,`Dostupné od úrovne ${levelName}`,`Dostupné od úrovně ${levelName}`),text:section?lcopy(`Upgrade for full access to ${section}.`,`Upgrade pre plný prístup k ${section}.`,`Upgrade pro plný přístup k ${section}.`):lcopy('Upgrade for full access.','Upgrade pre plný prístup.','Upgrade pro plný přístup.')};
+    if(locale==='sk'&&section==='Výsledky')return {levelName,title:`Výsledky sú dostupné od úrovne ${levelName}`,text:''};
+    return {levelName,title:lcopy(`Available from ${levelName}`,`Dostupné od úrovne ${levelName}`,`Dostupné od úrovně ${levelName}`),text:section?lcopy(`Upgrade for full access to ${section}`,`Upgrade pre plný prístup k ${section}`,`Upgrade pro plný přístup k ${section}`):lcopy('Upgrade for full access','Upgrade pre plný prístup','Upgrade pro plný přístup')};
   }
   function hideAccessHint(delay=0){
     clearTimeout(accessHintTimer);clearTimeout(accessHintHoverTimer);

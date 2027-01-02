@@ -16,7 +16,8 @@ with sync_playwright() as pw:
       x.style.cssText='position:fixed;left:300px;top:300px;z-index:9999;width:120px;height:30px';document.body.append(x)}""")
     hidden=lambda: p.evaluate("document.querySelector('#accessHint').hidden")
     def shown(): p.wait_for_function("!document.querySelector('#accessHint').hidden",timeout=3000)
-    p.click('#lockProbe'); shown(); p.hover('#accessHintTitle'); p.evaluate("H.setRoute('tt')"); assert hidden(),'stays after a sport change'
+    p.click('#lockProbe'); shown(); assert p.inner_text('#accessHintText')=='Upgrade pre plný prístup k VIAC ES'
+    p.hover('#accessHintTitle'); p.evaluate("H.setRoute('tt')"); assert hidden(),'stays after a sport change'
     p.mouse.move(900,700); p.click('#lockProbe'); shown(); p.hover('#accessHintTitle'); p.mouse.move(900,700)
     p.wait_for_function("document.querySelector('#accessHint').hidden",timeout=3500)
     for w in (1345,390,320):
