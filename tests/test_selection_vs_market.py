@@ -173,7 +173,6 @@ def test_cli_one_json_and_tamper_fails_closed(tmp_path,monkeypatch,capsys,real_p
     else:
         canonical.write_bytes(b"local fixture parquet placeholder")
     hm = history/"history_manifest.json"
-    hm.write_text(json.dumps({"years":{"2026":{"sha256":sha(canonical)}}}))
     def inventory(folder, paths, prefix):
         manifest = folder/"_tbt_bundle_manifest.json"
         manifest.write_text(json.dumps({"files":{p.name:{"sha256":sha(p)} for p in paths}}))
@@ -182,16 +181,47 @@ def test_cli_one_json_and_tamper_fails_closed(tmp_path,monkeypatch,capsys,real_p
         path = tmp_path/(prefix+".json")
         path.write_text(json.dumps(assets))
         return str(path)
-    pred_pin = inventory(pred,[source],"pred-pin")
-    history_pin = inventory(history,[canonical,hm],"history-pin")
+    sources, histories = [source], [canonical]
+    if real_parquet:
+        moment = DAY.replace(year=2027, month=1, day=2)
+        row2, cdb2 = fixture("cli-private2", moment=moment, section="top_daily")
+        sources.append(pred / "selection_candidates_2027-01.json.gz")
+        with gzip.open(sources[-1], "wt") as f:
+            json.dump({"schema":1,"month":"2027-01","snapshots":[snapshot(moment,[row2])]}, f)
+        histories.append(history / "history-2027.parquet")
+        pd.DataFrame([cdb2]).to_parquet(histories[-1], index=False)
+    years = {p.stem[-4:]: {"sha256": sha(p)} for p in histories}
+    hm.write_text(json.dumps({"years": years}))
+    pred_pin = inventory(pred, sources, "pred-pin")
+    history_pin = inventory(history,[*histories,hm],"history-pin")
     if not real_parquet:
         monkeypatch.setattr(pd,"read_parquet",lambda path,columns: pd.DataFrame([cdb])[columns])
-    monkeypatch.setattr(sys,"argv",["selection_vs_market.py","--snapshots",str(source),"--canonical",str(canonical),
+    monkeypatch.setattr(sys,"argv",["selection_vs_market.py","--snapshots",*map(str, sources),"--canonical",*map(str, histories),
         "--prediction-before",pred_pin,"--prediction-after",pred_pin,"--history-before",history_pin,"--history-after",history_pin])
     svm.main()
     stdout = capsys.readouterr().out
     assert len(stdout.splitlines()) == 1 and "cli-private" not in stdout
-    assert json.loads(stdout)["models"]["vfixture"]["variants"]["A"]["wins"] == 1
+    assert json.loads(stdout)["models"]["vfixture"]["variants"]["A"]["wins"] == len(histories)
+    if not real_parquet:
+        # The 2026-only run above succeeds when neither manifest advertises 2027.
+        missing = history / "history-2027.parquet"
+        for manifest in ("history", "bundle"):
+            advertised = {**years, "2027": {"sha256": "0"*64}}
+            hm.write_text(json.dumps({"years": advertised if manifest == "history" else years}))
+            paths = [canonical, hm]
+            if manifest == "bundle":
+                missing.write_bytes(b"advertised only")
+                paths.append(missing)
+            inventory(history, paths, "history-pin")
+            missing.unlink(missing_ok=True)
+            with pytest.raises(ValueError, match="2027 history advertised"):
+                svm.main()
+    for year in years:
+        bad = {**years, year: {"sha256": "0"*64}}
+        hm.write_text(json.dumps({"years": bad}))
+        inventory(history, [*histories, hm], "history-pin")
+        with pytest.raises(ValueError, match=year + ".*SHA256"):
+            svm.main()
     canonical.write_bytes(b"tampered")
     with pytest.raises(ValueError,match="missing or partial|checksum mismatch"):
         svm.main()

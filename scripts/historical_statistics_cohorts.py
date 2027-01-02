@@ -48,10 +48,11 @@ def family(match):
     return ""
 
 
-def keys(match, oldest_primary_year):
+def keys(match, oldest_primary_year, *, now=None):
+    now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     level = family(match)
     year = match.scheduled_at.astimezone(timezone.utc).year
-    if not 2016 <= year <= 2026:
+    if not 2016 <= year <= now.year:
         return
     missing_serve = any((match.stats or {}).get(k) is None for k in SERVE)
     if level in ("atp", "wta", "challenger", "wta125") and missing_serve:
@@ -170,21 +171,22 @@ def primary_priority(candidates, repo):
 def inventory(root, now, oldest):
     from tbt.data.history_snapshot import load_snapshot
     from tbt.services.statistics_enrichment import STATISTICS_SCHEMA_VERSION
+    now = now.astimezone(timezone.utc)
     counts = Counter()
     for path in sorted(root.glob("history-*.parquet")):
         year = int(path.stem.split("-")[-1])
-        if not 2016 <= year <= 2026:
+        if not 2016 <= year <= now.year:
             continue
         for level in ("atp", "wta", "challenger", "wta125"):
             counts[f"serve:{level}:{year}"] = 0
         for level in ("atp", "wta", "challenger", "wta125"):
             counts[f"bp:{level}:{year}"] = 0
         for match in load_snapshot(path):
-            if not match.is_completed or match.scheduled_at.date() >= now.date() or not event_id(match):
+            if not match.is_completed or match.scheduled_at.astimezone(timezone.utc).date() >= now.date() or not event_id(match):
                 continue
             if identity_quarantined(match):
                 continue
-            for key in keys(match, oldest):
+            for key in keys(match, oldest, now=now):
                 counts.setdefault(key, 0)
                 if retry_due(match, STATISTICS_SCHEMA_VERSION, now, break_points_focus=key.startswith("bp:")):
                     counts[key] += 1

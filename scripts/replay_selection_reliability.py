@@ -1,4 +1,4 @@
-"""Read-only, exact-identity 2026 BlinQ selector replay; no EV/odds optimization.
+"""Read-only, exact-identity 2026-2027 BlinQ selector replay; no EV/odds optimization.
 
 Inputs are existing private pre-match selector snapshots and canonical completed
 matches. No provider calls, model fitting, CDB writing or public publication.
@@ -262,7 +262,7 @@ def metrics(rows, field="raw"):
 
 
 def historical_cdb_coverage(matches):
-    """Current canonical 2026 field availability, NEVER issuance-time features."""
+    """Current canonical 2026-2027 field availability, NEVER issuance-time features."""
     groups = defaultdict(Counter)
     for match in matches:
         ids = {str(match.get("player1_id") or ""), str(match.get("player2_id") or "")}
@@ -273,7 +273,7 @@ def historical_cdb_coverage(matches):
             month = dt(match.get("scheduled_at")).strftime("%Y-%m")
         except ValueError:
             continue
-        if not month.startswith("2026-"):
+        if not month.startswith(("2026-", "2027-")):
             continue
         tour = str(match.get("tour") or "unknown").upper()
         raw = match.get("stats_json") or "{}"
@@ -480,7 +480,7 @@ def analyze(snapshots, matches):
             "Stored assignment is not public issuance; results are replay of frozen candidate decisions.",
             "Unmatched or unsettled events are excluded from accuracy, never inferred as wins/losses.",
             "The available snapshot cannot establish serve/return availability or ranking timestamps.",
-            "Current canonical 2026 stat coverage is post-match storage only; not a point-in-time feature audit.",
+            "Current canonical 2026-2027 stat coverage is post-match storage only; not a point-in-time feature audit.",
             "Paired full-day comparisons are descriptive only; unequal outcome coverage is not evidence of uplift.",
             "Distinct frozen model versions never share a quality denominator.",
             "One earliest generation per betting day avoids repeated scoring of daily refreshes.",
@@ -524,40 +524,61 @@ def verify_pins(before_path, after_path, names, directory, *, require_manifest=F
     return digest_list
 
 
+def load_replay_inputs(args, columns):
+    """Pin all inputs before decoding any rows. Only the 2027 partition is optional."""
+    import pandas as pd
+
+    pred = args.snapshots[0].parent
+    history = args.canonical[0].parent
+    names = [p.name for p in args.canonical]
+    if (any(p.parent != history for p in args.canonical)
+            or len(set(names)) != len(names)
+            or set(names) not in ({"history-2026.parquet"},
+                                  {"history-2026.parquet", "history-2027.parquet"})):
+        raise ValueError("expected unique 2026 and optional 2027 history in one directory")
+    if any(p.parent != pred for p in args.snapshots):
+        raise ValueError("snapshot files must share pinned directory")
+    bundle = "_tbt_bundle_manifest.json"
+    evidence = {
+        "predictions": verify_pins(args.prediction_before, args.prediction_after,
+                                   [p.name for p in args.snapshots] + [bundle],
+                                   pred, require_manifest=True),
+        "canonical": verify_pins(args.history_before, args.history_after,
+                                 names + ["history_manifest.json", bundle],
+                                 history, require_manifest=True),
+    }
+    years = json.loads((history / "history_manifest.json").read_text())["years"]
+    if "history-2027.parquet" not in names:
+        files = json.loads((history / bundle).read_text())["files"]
+        if "2027" in years or "history-2027.parquet" in files:
+            raise ValueError("2027 history advertised in manifest but not supplied")
+    for path in args.canonical:
+        year = path.stem.removeprefix("history-")
+        expected = (years.get(year) or {}).get("sha256")
+        if expected != evidence["canonical"][path.name]["sha256"]:
+            raise ValueError(f"{year} canonical year differs from history manifest SHA256")
+    matches = []
+    for path in sorted(args.canonical):
+        matches.extend(pd.read_parquet(path, columns=columns).to_dict("records"))
+    return load_snapshots(args.snapshots), matches, evidence
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--snapshots", nargs="+", required=True, type=Path)
-    parser.add_argument("--canonical", required=True, type=Path)
+    parser.add_argument("--canonical", nargs="+", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--forward-out", type=Path)
     parser.add_argument("--forward-from", default="2026-11-04")
-    parser.add_argument("--prediction-before", type=Path)
-    parser.add_argument("--prediction-after", type=Path)
-    parser.add_argument("--history-before", type=Path)
-    parser.add_argument("--history-after", type=Path)
+    parser.add_argument("--prediction-before", type=Path, required=True)
+    parser.add_argument("--prediction-after", type=Path, required=True)
+    parser.add_argument("--history-before", type=Path, required=True)
+    parser.add_argument("--history-after", type=Path, required=True)
     args = parser.parse_args()
-    import pandas as pd
-    evidence = {}
-    if args.prediction_before and args.prediction_after:
-        folder = args.snapshots[0].parent
-        names = [p.name for p in args.snapshots] + ["_tbt_bundle_manifest.json"]
-        evidence["predictions"] = verify_pins(args.prediction_before, args.prediction_after, names, folder)
-    if args.history_before and args.history_after:
-        folder = args.canonical.parent
-        evidence["canonical"] = verify_pins(
-            args.history_before, args.history_after,
-            [args.canonical.name, "history_manifest.json", "_tbt_bundle_manifest.json"],
-            folder, require_manifest=True,
-        )
-        years = json.loads((folder / "history_manifest.json").read_text()).get("years", {})
-        expected = (years.get("2026") or {}).get("sha256")
-        if not expected or expected != sha(args.canonical):
-            raise ValueError("canonical year differs from history manifest SHA256")
     columns = ["match_id", "player1_id", "player2_id", "winner_id", "status",
                "scheduled_at", "tour", "tournament_level", "provider_context_json"]
     columns.extend(("stats_json", "player1_rank", "player2_rank"))
-    matches = pd.read_parquet(args.canonical, columns=columns).to_dict("records")
-    snapshots = load_snapshots(args.snapshots)
+    snapshots, matches, evidence = load_replay_inputs(args, columns)
     report = analyze(snapshots, matches)
     report["canonical_cdb_field_coverage"] = historical_cdb_coverage(matches)
     report["evidence"] = evidence
