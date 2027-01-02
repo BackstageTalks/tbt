@@ -592,6 +592,7 @@ def _card(
     p2_projection: dict[str, Any],
     *,
     calibration: dict[str, Any] | None = None,
+    confidence_floor: float = 0.60,
 ) -> dict[str, Any] | None:
     p1 = row.get("player1") if isinstance(row.get("player1"), dict) else {}
     p2 = row.get("player2") if isinstance(row.get("player2"), dict) else {}
@@ -614,7 +615,7 @@ def _card(
     confidence = _apply_empirical_calibration(market, uncalibrated_confidence, calibration)
     confidence_cap = 0.93 if market == "aces" else 0.88
     confidence = max(0.5, min(confidence_cap, confidence))
-    if confidence < 0.60:
+    if confidence < (confidence_floor if market == "aces" else 0.60):
         return None
 
     label = "Most Aces" if market == "aces" else "Most Double Faults"
@@ -741,8 +742,11 @@ def select_ace_picks(
     available_markets_by_event: dict[str, set[str]] | None = None,
     allow_local_aces_fallback: bool = False,
     shadow: bool = False,
+    ace_min_probability: float = 0.60,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Keep odds-first selection; optionally allow model-qualified local Aces."""
+    if ace_min_probability not in (0.55, 0.60):
+        raise ValueError("unsupported player Aces probability floor")
     if now.tzinfo is None:
         raise ValueError("select_ace_picks requires timezone-aware now")
     now = now.astimezone(timezone.utc)
@@ -806,7 +810,8 @@ def select_ace_picks(
                     reason = ("sample_floor" if min(p1_projection["samples"], p2_projection["samples"]) < minimum_stat_matches() else "main_draw_paused")
                     df_gate_counts[reason] += 1
                 continue
-            card = _card(row, market, p1_projection, p2_projection, calibration=calibration)
+            card = _card(row, market, p1_projection, p2_projection, calibration=calibration,
+                         **({"confidence_floor": ace_min_probability} if market == "aces" and ace_min_probability != 0.60 else {}))
             if card is not None:
                 by_market[market].append(card)
                 if market == "double_faults": df_gate_counts["candidate_before_limit"] += 1
@@ -839,7 +844,7 @@ def select_ace_picks(
     per_market_target = max(1, min(int(per_market_limit), int(target_count)))
     for market in ("aces", "double_faults"):
         selected, floor, counts = _adaptive_confidence_select(
-            by_market[market], target_count=per_market_target, minimum_probability=0.60
+            by_market[market], target_count=per_market_target, minimum_probability=ace_min_probability if market == "aces" else 0.60
         )
         selected_by_market[market] = selected[: max(0, int(per_market_limit))]
         applied_floors[market] = None if floor is None else float(floor)

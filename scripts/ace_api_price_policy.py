@@ -1,7 +1,7 @@
 """Owner-requested TEN player Aces O/U quote policy, default OFF.
 
-Preserve the real, exact native API price; use a verified Slovak quote
-as fallback only when a qualifying native API quote is missing. No new prediction model, API request, local synthetic price,
+Publish only a verified Slovak player-total quote, evaluated on its actual line.
+API-only candidates stay internal. No new prediction model, API request, local synthetic price,
 retroactive issue or change to other markets. Existing issuance guards remain.
 """
 from datetime import datetime, timedelta
@@ -13,7 +13,7 @@ from tbt.services.projection_odds import _is_dfs_book
 
 def enabled(env=None):
     source = os.environ if env is None else env
-    return str(source.get("TBT_ACES_API_PRICE_PRIORITY", "")).strip().lower() == "true"
+    return str(source.get("TBT_ACES_SK_ONLY", "")).strip().lower() == "true"
 
 
 def _ace(row):
@@ -43,56 +43,73 @@ def _valid_quote(row, now, allowed):
     if source in ("pulse_sk", "fortuna_sk"):
         provider_start = _stamp(row.get("odds_scheduled_at"))
         return bool(provider_start and captured < provider_start and now < provider_start
+                    and now-captured <= timedelta(hours=8)
                     and abs(provider_start-scheduled) <= timedelta(minutes=30))
     return True
 
 
-def _valid_api_quote(row, now):
-    return _valid_quote(row, now, ("rapidapi", "propline"))
+def minimum_probability(env=None):
+    source = os.environ if env is None else env
+    # 55% is a separately switchable, owner-requested trial for player
+    # totals only; both candidate and actual SK line floors, other markets intact.
+    return 0.55 if enabled(source) and str(source.get("TBT_ACES_SK_MIN55", "")).strip().lower() == "true" else 0.60
 
 
-def _valid_sk_quote(row, now):
-    return _valid_quote(row, now, ("pulse_sk", "fortuna_sk"))
-
-def filter_new_aces(rows, issued_event_ids, now):
-    """Only new Aces are subject to the new quote rule, never old ledger rows."""
+def filter_new_aces(rows, issued_event_ids, now, *, min_probability=None):
+    """Only a genuine current Slovak O/U quote may issue a new player-total card."""
+    from math import isfinite
+    from tbt.services.projection_odds import _player_ou_probability
+    minimum = minimum_probability() if min_probability is None else min_probability
+    if minimum not in (0.55, 0.60):
+        raise ValueError("unsupported player Aces probability floor")
     issued = {str(event_id) for event_id in issued_event_ids}
     out = []
-    report = dict(api_qualified=0, sk_fallback_qualified=0, no_verified_real_price=0, prior_issued_retained=0)
+    report = dict(sk_qualified=0, api_only_waiting=0, no_verified_sk_price=0,
+                  below_probability=0, added_55_to_60=0, prior_issued_retained=0)
     for row in rows or []:
         if not _ace(row):
             out.append(row)
         elif str(row.get("event_id") or "") in issued:
-            # Existing freeze/ledger path restores the original issued contract.
+            # Existing immutable offer snapshot restores the originally issued card.
             report["prior_issued_retained"] += 1
             out.append(row)
-        elif _valid_api_quote(row, now):
-            report["api_qualified"] += 1
-            out.append(row)
-        elif _valid_sk_quote(row, now):
-            report["sk_fallback_qualified"] += 1
-            out.append(row)
+        elif not _valid_quote(row, now, ("pulse_sk", "fortuna_sk")):
+            report["api_only_waiting" if _valid_quote(row, now, ("rapidapi", "propline"))
+                   else "no_verified_sk_price"] += 1
         else:
-            report["no_verified_real_price"] += 1
+            try:
+                mean, line = float(row["projection"]), float(row["market_line"])
+                side = row["ou_side"]
+                if not (isfinite(mean) and mean >= 0 and isfinite(line)
+                        and abs(mean-line) >= 1.5-1e-9
+                        and ((side == "over" and line < mean) or (side == "under" and line > mean))):
+                    raise ValueError("invalid model cushion/side")
+                over = _player_ou_probability(mean, "aces", line)
+                probability = over if side == "over" else 1-over
+            except (ValueError, TypeError, KeyError, OverflowError):
+                report["below_probability"] += 1
+                continue
+            if probability < minimum:
+                report["below_probability"] += 1
+                continue
+            # Exact provider market and fresh source timestamps verified above.
+            # Reprice probability on the offered line, not on API/superiority.
+            priced = dict(row, model_probability=round(probability, 4),
+                          expected_value=round(probability * float(row["odds"]) - 1, 4))
+            if probability < 0.60:
+                report["added_55_to_60"] += 1
+            report["sk_qualified"] += 1
+            out.append(priced)
     return out, report
 
 
-def apply_sk_without_ace_replacement(apply, rows, links, predictions, select, now, *, api_priority=False):
-    """Protect genuine API Aces, admit existing qualified SK fallback elsewhere."""
-    if not api_priority:
-        return apply(rows, links, predictions, select, now)
-    protected = {str(row.get("event_id") or "") for row in rows if _ace(row)
-                 and (row.get("issued_at") or row.get("publication_status") == "published"
-                      or _valid_api_quote(row, now))}
-    def protected_ace(row):
-        return _ace(row) and str(row.get("event_id") or "") in protected
-    ace_rows = [row for row in rows if protected_ace(row)]
-    others = [row for row in rows if not protected_ace(row)]
-    # Existing SK selector may introduce a newly priced card. Allow this for
-    # unpriced fixtures, never for a protected real API or issued fixture.
-    priced, report = apply(others, links, predictions,
-                           lambda source: [row for row in select(source) if not protected_ace(row)], now)
-    if any(protected_ace(row) for row in priced):
-        raise ValueError("unexpected SK replacement of protected Aces")
-    return ace_rows + priced, {**report, "aces_api_priority": True,
-                                "ace_api_or_issued_candidates_preserved": len(ace_rows)}
+def mark_issued_sk_sources(feed):
+    """Display evidence from the actual quote, even if its board is now absent."""
+    book_mark = {"Tipsport": "t", "Niké": "n", "Fortuna SK": "f"}
+    for row in feed.get("ace_picks") or []:
+        if (_ace(row) and row.get("odds_source") in ("pulse_sk", "fortuna_sk")
+                and verified_ace_odds(row) is not None):
+            mark = book_mark.get(row.get("odds_bookmaker"))
+            if mark:
+                row["sk_books"] = [v for v in ("n", "t", "f")
+                                   if v in set(row.get("sk_books") or []) | {mark}]

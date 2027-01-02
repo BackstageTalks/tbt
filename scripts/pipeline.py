@@ -1075,8 +1075,8 @@ def _publish_predictions(
     # Aces without a real bookmaker price are not offered; offer_shadow still records them.
     prior_ace_ids = aces_limits.published(ledger, "aces", public_offer_day)
     if ace_api_price_policy.enabled():
-        ace_picks, api_price_audit = ace_api_price_policy.filter_new_aces(ace_picks, prior_ace_ids, now)
-        print(json.dumps({"ace_api_price_policy": api_price_audit}), flush=True)
+        ace_picks, sk_price_audit = ace_api_price_policy.filter_new_aces(ace_picks, prior_ace_ids, now)
+        print(json.dumps({"ace_sk_only_policy": sk_price_audit}), flush=True)
     ace_picks = priced_candidates(ace_picks, prior_ace_ids)
     ace_winner_picks = priced_candidates(
         ace_winner_picks, aces_limits.published(ledger, "most_aces", public_offer_day))
@@ -1282,10 +1282,11 @@ def _publish_predictions(
         from tennis_state import State
         board = morning_board() if morning_board else State("pulse-sk")
         print(json.dumps({"sk_marks": mark_books(feed, prior_feed, board.data.get("offer") or {},
-                                                 datetime.now(timezone.utc),
-                                                 api_ace_confirmation_only=ace_api_price_policy.enabled())}), flush=True)
+                                                 datetime.now(timezone.utc))}), flush=True)
     except Exception as exc:
         print(json.dumps({"sk_marks": "unavailable:" + type(exc).__name__}), flush=True)
+    if ace_api_price_policy.enabled():
+        ace_api_price_policy.mark_issued_sk_sources(feed)
     # Separate ACCA ledger never enters the singles betting KPI or ordinary
     # publication arrays. All existing data comes from this generation.
     acca_asset = None
@@ -2721,6 +2722,7 @@ def main():
             matches, ace_predictions, now=selection_now,
             per_market_limit=10, total_limit=20, target_count=10,
             allow_local_aces_fallback=True,
+            ace_min_probability=ace_api_price_policy.minimum_probability(),
         )
         # Private C-015 shadow only: freeze a minimal copy before any odds
         # attachment. The workflow persists it separately from serving artifacts.
@@ -3159,7 +3161,6 @@ def main():
         # Fortuna fills only exact unpriced, unissued player O/U contracts
         # left after the primary and PropLine readers. No live provider calls
         # in the model process and no change to model selection or old offers.
-        ace_api_priority = ace_api_price_policy.enabled()
         if args.morning_refresh and not ace_picks:
             fortuna_attachment_report = {"source_status": "not_checked_no_candidates"}
         if args.morning_refresh and ace_picks:
@@ -3188,13 +3189,13 @@ def main():
         if sk_links:
             try:
                 from pulse_sk_offer import apply_offer, price_most_aces
-                ace_picks, sk_report["aces_double_faults"] = ace_api_price_policy.apply_sk_without_ace_replacement(
-                    apply_offer, ace_picks, sk_links, predictions,
+                ace_picks, sk_report["aces_double_faults"] = apply_offer(
+                    ace_picks, sk_links, predictions,
                     lambda rows: select_ace_picks(
                         matches, rows, now=selection_now, per_market_limit=20, total_limit=40, target_count=20,
-                        allow_local_aces_fallback=True)[0],
-                    datetime.now(timezone.utc) if ace_api_priority else sk_now,
-                    api_priority=ace_api_priority)
+                        allow_local_aces_fallback=True,
+                        ace_min_probability=ace_api_price_policy.minimum_probability())[0],
+                    sk_now, ace_min_probability=ace_api_price_policy.minimum_probability())
                 ace_winner_picks, sk_report["most_aces"] = price_most_aces(ace_winner_picks, sk_links, sk_now)
             except Exception as exc:
                 sk_report["aces_double_faults"] = {"status": "unavailable:" + type(exc).__name__}
@@ -3303,7 +3304,7 @@ def main():
                     # never replace it with an easier model-made line.
                     continue
                 elif eligible_local_ace_projection(row):
-                    if ace_api_priority and str(row.get("market") or "").lower() == "aces":
+                    if ace_api_price_policy.enabled() and str(row.get("market") or "").lower() == "aces":
                         continue
                     local = local_player_aces_ou(row)
                     if local is not None:

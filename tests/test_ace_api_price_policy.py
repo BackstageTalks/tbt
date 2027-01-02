@@ -1,93 +1,100 @@
-import copy
-from datetime import datetime, timezone
-import unittest
+from copy import deepcopy
+from datetime import datetime, timezone, timedelta
+from unittest.mock import patch
+import pytest
 from scripts import ace_api_price_policy as policy
 from scripts import pulse_sk_offer as sk
+from tbt.services.projection_odds import _player_ou_probability
 
 NOW=datetime(2027,1,2,8,tzinfo=timezone.utc)
 CAPTURE='2027-01-02T07:30:00+00:00'
 START='2027-01-02T09:00:00+00:00'
-
 
 def ace(**updates):
     return dict(dict(market='aces',event_id='test-1',selection_id='p1',
                      player1={'id':'p1','name':'Alice Example'},player2={'id':'p2','name':'Beth Other'},
                      price_contract='player_total_ou',odds_contract_version='ace_df_real_api_v1',
                      odds_source='rapidapi',provider_id=1,captured_at=CAPTURE,scheduled_at=START,
-                     price_status='priced_projection',odds=1.87,market_line=4.5,ou_side='over'), **updates)
+                     price_status='priced_projection',odds=1.87,market_line=7.5,ou_side='over',
+                     projection=10.0), **updates)
 
+def sk_ace(**updates):
+    return ace(**dict(dict(odds_source='pulse_sk',provider_id=5,odds_bookmaker='Tipsport',
+                          odds_provider_event_id='provider-2',odds_market_id='market-2',odds_scheduled_at=START),**updates))
 
 def event(**updates):
     return dict(dict(book='tipsport',players=['Example Alice','Other Beth'],event_id='book-id',
                   captured_at=CAPTURE,scheduled_at=START,
-                  lines=[dict(player=0,line=4.5,over=1.81,under=1.95,market_id='new-book-market')]),**updates)
+                  lines=[dict(player=0,line=8.5,over=1.81,under=1.95,market_id='new-book-market')]),**updates)
 
+def test_flags_default_off_and_independent():
+    assert not policy.enabled({})
+    assert policy.minimum_probability({})==.60
+    assert policy.minimum_probability({'TBT_ACES_SK_MIN55':'true'})==.60
+    assert policy.minimum_probability({'TBT_ACES_SK_ONLY':'true'})==.60
+    assert policy.minimum_probability({'TBT_ACES_SK_ONLY':'true','TBT_ACES_SK_MIN55':'true'})==.55
 
-class PolicyTests(unittest.TestCase):
-    def test_default_off_original_path(self):
-        self.assertFalse(policy.enabled({}))
-        self.assertTrue(policy.enabled({'TBT_ACES_API_PRICE_PRIORITY':'true'}))
-        r=[ace()]; ret=([{'market':'aces','odds':1.99}],{'priced':1})
-        self.assertIs(policy.apply_sk_without_ace_replacement(lambda *a:ret,r,{},[],lambda _:r,NOW),ret)
+def test_api_only_and_no_quote_wait_without_public_card():
+    out,audit=policy.filter_new_aces([ace(),ace(odds=None)],[],NOW)
+    assert out==[] and audit['api_only_waiting']==1 and audit['no_verified_sk_price']==1
 
-    def test_verified_api_without_sk_retains_exact_quote(self):
-        r=ace(); before=copy.deepcopy(r)
-        out,audit=policy.filter_new_aces([r],[],NOW)
-        self.assertEqual(out,[before]);self.assertIs(out[0],r)
-        self.assertEqual(audit['api_qualified'],1)
-        self.assertEqual(r,before)
+def test_sk_only_actual_probability():
+    r=sk_ace();before=deepcopy(r)
+    out,audit=policy.filter_new_aces([r],[],NOW)
+    assert audit['sk_qualified']==1
+    assert out[0]['model_probability']==round(_player_ou_probability(10,'aces',7.5),4)
+    assert r==before
 
-    def test_propline_classical_book_only(self):
-        good=ace(odds_source="propline",provider_id=2,odds_bookmaker="Pinnacle")
-        bad=ace(odds_source="propline",provider_id=2,odds_bookmaker="PrizePicks")
-        self.assertEqual(policy.filter_new_aces([good,bad],[],NOW)[0],[good])
+def test_sk_different_line_uses_sk_probability_not_api():
+    r=ace()
+    out,stats=sk.apply_offer([r],{'test-1':[(event(),{0:0,1:1})]},[r],lambda x:x,NOW)
+    assert stats['priced']==1 and out[0]['market_line']==8.5
+    cards,_=policy.filter_new_aces(out,[],NOW)
+    assert len(cards)==1 and cards[0]['odds']==1.81
+    assert cards[0]['model_probability']==round(_player_ou_probability(10,'aces',8.5),4)
+    assert cards[0]['model_probability']!=round(_player_ou_probability(10,'aces',7.5),4)
 
-    def test_synthetic_wrong_source_placeholder_and_time_rejected(self):
-        bad=[ace(odds_source='blinq_statistical',provider_id=0),ace(odds=2.0),
-             ace(odds_source='pulse_sk',provider_id=5),ace(price_contract='player_superiority'),
-             ace(captured_at=START),ace(scheduled_at='2027-01-02T07:59:59+00:00'),
-             ace(selection_id='wrong'),ace(odds=1.2)]
-        out,audit=policy.filter_new_aces(bad,[],NOW)
-        self.assertEqual(out,[]);self.assertEqual(audit['no_verified_real_price'],len(bad))
+@pytest.mark.parametrize('updates',[{'odds_market_id':''},{'odds_scheduled_at':'2027-01-02T07:50:00+00:00'},
+    {'odds_scheduled_at':'2027-01-02T10:00:00+00:00'},{'captured_at':'2027-01-01T23:00:00+00:00'},
+    {'scheduled_at':'2027-01-02T07:59:59+00:00'},{'odds':2.0},{'selection_id':'bad'},
+    {'market_line':9.5},{'ou_side':'under'},{'odds':1.4}])
+def test_bad_sk_evidence_fails_closed(updates):
+    assert policy.filter_new_aces([sk_ace(**updates)],[],NOW)[0]==[]
 
-    def test_existing_issued_preserved_and_other_markets_unchanged(self):
-        r=ace(odds_source='pulse_sk',provider_id=5);df={'market':'double_faults'}
-        self.assertEqual(policy.filter_new_aces([r,df],['test-1'],NOW)[0],[r,df])
+def test_only_55_to_60_line_probability_relaxed(monkeypatch):
+    # Force a boundary probability independently from the separate cushion
+    # guard, to test the requested gate rather than change the count model.
+    with patch('tbt.services.projection_odds._player_ou_probability',return_value=.575):
+        old,_=sk.price_card(ace(),[(event(),{0:0,1:1})],NOW)
+        new,_=sk.price_card(ace(),[(event(),{0:0,1:1})],NOW,min_probability=.55)
+        assert old is None and new['model_probability']==.575
+        assert policy.filter_new_aces([new],[],NOW,min_probability=.60)[0]==[]
+        out,audit=policy.filter_new_aces([new],[],NOW,min_probability=.55)
+        assert len(out)==1 and audit['added_55_to_60']==1
+    with patch('tbt.services.projection_odds._player_ou_probability',return_value=.549):
+        assert policy.filter_new_aces([sk_ace()],[],NOW,min_probability=.55)[0]==[]
 
-    def test_SK_does_not_reprice_verified_API_but_can_add_fallback(self):
-        r,df=ace(),{'market':'double_faults','odds':1.7}
-        alt=ace(event_id='test-2', odds_source='pulse_sk',provider_id=5,odds_bookmaker='Tipsport',
-                odds_provider_event_id='provider-2',odds_market_id='market-2',odds_scheduled_at=START)
-        def fake_apply(rows, links, predictions, select, now):
-            self.assertEqual(rows,[df]);self.assertEqual(select([]),[alt,df]);return [alt,dict(df,odds=1.8)], {'priced':2}
-        out,report=policy.apply_sk_without_ace_replacement(fake_apply,[r,df],{},[],lambda _:[ace(odds=1.5),alt,df],NOW,api_priority=True)
-        self.assertEqual(out,[r,alt,dict(df,odds=1.8)]);self.assertTrue(report['aces_api_priority'])
-        final, audit=policy.filter_new_aces(out,[],NOW)
-        self.assertEqual(final,out);self.assertEqual(audit['api_qualified'],1);self.assertEqual(audit['sk_fallback_qualified'],1)
+def test_other_markets_and_issued_unchanged():
+    old=ace();old_copy=deepcopy(old)
+    df={'market':'double_faults','model_probability':.59}
+    most={'market':'most_aces','model_probability':.59}
+    out,audit=policy.filter_new_aces([old,df,most],['test-1'],NOW,min_probability=.55)
+    assert out==[old_copy,df,most] and old==old_copy
+    assert audit['prior_issued_retained']==1
 
-    def test_SK_fallback_only_when_verified_and_before_both_start_times(self):
-        r=ace(odds_source='pulse_sk',provider_id=5,odds_bookmaker='Tipsport',
-                odds_provider_event_id='provider-2',odds_market_id='market-2',odds_scheduled_at=START)
-        good,stats=policy.filter_new_aces([r],[],NOW)
-        self.assertEqual(good,[r]);self.assertEqual(stats['sk_fallback_qualified'],1)
-        for bad in [dict(r,odds_market_id=''),dict(r,odds_scheduled_at='2027-01-02T07:45:00+00:00'),
-                    dict(r,odds_scheduled_at='2027-01-02T10:00:00+00:00')]:
-            self.assertEqual(policy.filter_new_aces([bad],[],NOW)[0],[])
+def test_late_sk_source_mark_actual_quote_only():
+    a=sk_ace();b=ace(event_id='other');feed={'ace_picks':[a,b]}
+    policy.mark_issued_sk_sources(feed)
+    assert a['sk_books']==['t'] and 'sk_books' not in b
 
-    def test_same_market_dot_never_changes_API_line_or_price(self):
-        r=ace(); before=copy.deepcopy(r)
-        feed={'ace_picks':[r]}
-        sk.mark_books(feed,{}, {'events':[event()]}, NOW,api_ace_confirmation_only=True)
-        self.assertEqual(r.pop('sk_books'),['t']);self.assertEqual(r,before)
-
-    def test_different_line_or_side_wrong_time_stale_no_confirmation(self):
-        for e in [event(lines=[dict(player=0,line=5.5,over=1.81,under=1.95)]),
-                  event(lines=[dict(player=0,line=4.5,under=1.95)]),
-                  event(scheduled_at='2027-01-02T11:00:00+00:00'),
-                  event(captured_at='2027-01-01T23:00:00+00:00')]:
-            r=ace(); prior={'ace_picks':[dict(r,sk_books=['t'])]}
-            sk.mark_books({'ace_picks':[r]},prior,{'events':[e]},NOW,api_ace_confirmation_only=True)
-            self.assertEqual(r['sk_books'],[])
-
-
-if __name__=='__main__':unittest.main()
+def test_55_projection_admission_only_for_aces():
+    from tbt.services import ace_selection as sel
+    p1={"estimate":10., "samples":30, "surface_samples":15}
+    p2={"estimate":8., "samples":30, "surface_samples":15}
+    # Shortlist threshold is independent of the actual SK market probability.
+    # Most Aces/DF callers retain .60 default.
+    with patch.object(sel,"_predictive_confidence",return_value=(.575,.575,2.,None)), patch.object(sel,"_apply_empirical_calibration",return_value=.575):
+        assert sel._card(ace(),"aces",p1,p2) is None
+        assert sel._card(ace(),"double_faults",p1,p2,confidence_floor=.55) is None
+        assert sel._card(ace(),"aces",p1,p2,confidence_floor=.55)["projection_confidence"]==.575
+        assert sel._card(ace(),"aces",p1,p2,confidence_floor=.60) is None

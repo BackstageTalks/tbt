@@ -437,7 +437,7 @@ def match_events(offer, predictions):
             if key and len({event["book"] for event, _ in rows}) == len(rows)}
 
 
-def price_card(card, linked, now):
+def price_card(card, linked, now, *, min_probability=MIN_PROBABILITY):
     """Owner rule: a real line at least 1.5 aces from the projection, best Slovak price on that side."""
     from tbt.services.projection_odds import _player_ou_probability, choose_cushion_ace_line
     start, mean = _clock(card.get("scheduled_at")), _number(card.get("projection"))
@@ -455,7 +455,9 @@ def price_card(card, linked, now):
     line, event = option["line"], option["event"]
     over = _player_ou_probability(mean, "aces", line)
     probability = over if side == "over" else 1 - over
-    if probability < MIN_PROBABILITY:
+    if min_probability not in (0.55, MIN_PROBABILITY):
+        raise ValueError("unsupported Aces probability floor")
+    if probability < min_probability:
         return None, True
     name = card[("player1", "player2")[slots[0]]]["name"]
     label = f"{name} {side.title()} {line:.1f} Aces"
@@ -527,7 +529,7 @@ def price_double_faults(card, linked, now):
     return (max(found, key=lambda row: row["odds"]) if found else None), offered
 
 
-def apply_offer(ace_picks, links, predictions, select, now):
+def apply_offer(ace_picks, links, predictions, select, now, *, ace_min_probability=MIN_PROBABILITY):
     """Cards on real Slovak lines first, then the untouched rest without the same match and market.
 
     `select(rows)` is the normal model selection, run only for matches the offer prices.
@@ -539,8 +541,10 @@ def apply_offer(ace_picks, links, predictions, select, now):
         return list(ace_picks), stats
     priced = []
     for card in select([row for row in predictions if str(row.get("event_id")) in wanted]):
-        rule = price_double_faults if card.get("market") == "double_faults" else price_card
-        out, offered = rule(card, links[str(card.get("event_id"))], now)
+        if card.get("market") == "double_faults":
+            out, offered = price_double_faults(card, links[str(card.get("event_id"))], now)
+        else:
+            out, offered = price_card(card, links[str(card.get("event_id"))], now, min_probability=ace_min_probability)
         if out:
             priced.append(out)
         elif offered:
@@ -723,7 +727,7 @@ def _mark_key(row):
             str(row.get("selection_id") or bet.get("selection_id") or row.get("winner_id")))
 
 
-def mark_books(feed, prior, offer, now, *, api_ace_confirmation_only=False):
+def mark_books(feed, prior, offer, now):
     """`sk_books` of every shown pick: which of the three bookmakers list it, whoever set the price. Display only."""
     seen = {}
     for section in (*MARKED, "doubles_picks"):
@@ -733,29 +737,13 @@ def mark_books(feed, prior, offer, now, *, api_ace_confirmation_only=False):
               and (captured := _clock(event.get("captured_at"))) and timedelta(0) <= now - captured <= timedelta(hours=24)]
     unique = {str(row.get("event_id")): row for section in MARKED for row in feed.get(section) or []}
     links, counts = _mark_links(events, list(unique.values())), dict.fromkeys(MARKS.values(), 0)
-    ace_links = {}
-    if api_ace_confirmation_only:
-        # Upcoming API aces need the same exact fixture, not just a similar
-        # encounter within 12 hours. Fresh SK evidence only; no price writes.
-        fresh_events = [event for event in events
-                        if timedelta(0) <= now - _clock(event["captured_at"]) <= MAX_AGE
-                        and (_clock(event.get("scheduled_at")) or now) > now]
-        ace_rows = {str(row.get("event_id")): row for row in feed.get("ace_picks") or []
-                    if row.get("market") == "aces" and row.get("odds_source") in ("rapidapi", "propline")}
-        ace_links = match_events(fresh_events, list(ace_rows.values()))
     pairs = [event for event in offer.get("doubles") or [] if event.get("book") in MARKS
              and (captured := _clock(event.get("captured_at"))) and timedelta(0) <= now - captured <= timedelta(hours=24)]
     links.update(match_doubles(pairs, feed.get("doubles_picks") or []))
     for section in (*MARKED, "doubles_picks"):
         for row in feed.get(section) or []:
-            if (api_ace_confirmation_only and row.get("market") == "aces"
-                    and row.get("odds_source") in ("rapidapi", "propline")
-                    and (_clock(row.get("scheduled_at")) or now) > now):
-                found = {MARKS[event["book"]] for event, order in ace_links.get(str(row.get("event_id")), ())
-                         if _offers(event, order, row)}
-            else:
-                found = seen.get(_mark_key(row), set()) | {MARKS[event["book"]] for event, order in links.get(str(row.get("event_id")), ())
-                                                           if _offers(event, order, row)}
+            found = seen.get(_mark_key(row), set()) | {MARKS[event["book"]] for event, order in links.get(str(row.get("event_id")), ())
+                                                       if _offers(event, order, row)}
             row["sk_books"] = [mark for mark in MARKS.values() if mark in found]
             for mark in row["sk_books"]:
                 counts[mark] += 1
@@ -809,8 +797,6 @@ def morning_risk(used, now, pages):
 def main():
     from tennis_state import State
     import pulse_free_keys as free
-    if os.environ.get("TBT_PULSE_INTRADAY_DEDICATED") == "true" and not free.enabled():
-        raise SystemExit("Intraday execution requires free dedicated Pulse mode")
     if not free.enabled() and not os.environ.get(KEY, "").strip():
         raise SystemExit(f"Secret {KEY} is not configured")
     now = datetime.now(timezone.utc)
