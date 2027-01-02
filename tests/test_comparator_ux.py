@@ -151,7 +151,7 @@ def test_comparator_surface_form_is_distinct_from_overall_form():
     assert 'bar(x.surface_recent_10)' in segment
     assert 'form(x.surface_recent_10)' in segment
     assert 'comparator-surface-form' in segment
-    assert 'nejde o istotu predikcie' in segment
+    assert 'nejde o dôveru v predikciu' in segment
     assert '.comparator-surface-form .comparator-win-meter' in css
 
 
