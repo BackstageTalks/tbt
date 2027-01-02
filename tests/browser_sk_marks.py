@@ -6,6 +6,10 @@ from browser_tt_page import MOCK, route_request
 INSIDE = """n=>{const r=document.createRange();r.selectNodeContents(n);const a=r.getBoundingClientRect(),b=n.closest('td').getBoundingClientRect();
   return a.left>=b.left-.5&&a.right<=b.right+.5&&a.height<40}"""
 
+CLEAR = """n=>{const d=n.querySelector('.sk-marks').getBoundingClientRect(),l=n.parentElement.querySelector('small');
+  if(!l||!l.getClientRects().length)return true;const r=document.createRange();r.selectNodeContents(l);const b=r.getBoundingClientRect();
+  return d.bottom<=b.top+.5||d.left>=b.right||d.right<=b.left}"""
+
 
 def main():
     with sync_playwright() as pw:
@@ -26,6 +30,7 @@ def main():
             assert {0, 1, 2, 3} <= set(seen), (width, seen)
             for cell in page.locator('#dailyHubBody strong:has(.sk-marks):visible').all():
                 assert cell.evaluate(INSIDE), (width, cell.inner_html())
+                assert cell.evaluate(CLEAR), (width, 'dots cover the label', cell.evaluate('n=>n.parentElement.outerHTML'))
                 assert cell.evaluate("n=>n.lastElementChild.classList.contains('sk-marks')")
             assert not any(name in page.locator('#dailyHubBody').inner_html() for name in ('Niké', 'Tipsport', 'Fortuna'))
             if os.getenv('BLINQ_SHOTS'):

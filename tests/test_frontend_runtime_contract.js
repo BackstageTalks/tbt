@@ -60,8 +60,8 @@ const acesContext={};
 vm.runInNewContext([
   'authenticLiveProjection','authenticLocalAceProjection',
   'authenticAceWinnerProjection','authenticMarketSectionRow',
-  'verifiedFrozenMostAcesLocalOdds',
-].map(frontendHelper).join('\n'),acesContext);
+  'verifiedFrozenMostAcesLocalOdds','aceWithoutMarketOdds','verifiedMostAcesApiProOdds','slovakBook','verifiedAceProviderOdds','acePlaceholderOdds',
+].map(frontendHelper).join('\n')+app.match(/const DFS_BOOK_RE=.*;/)[0],acesContext);
 const localMostAces={
   event_id:'most-aces-01',market:'most_aces',
   scheduled_at:'2026-11-08T17:00:00+00:00',
@@ -76,10 +76,13 @@ const localMostAces={
   provider_id:null,captured_at:null,ou_side:null,market_line:null,
 };
 const accepts=(row,section='ace')=>acesContext.authenticMarketSectionRow(row,section);
-assert.equal(accepts(localMostAces),true,'Issued statistical VIAC ES must appear on offer');
-assert.equal(accepts(localMostAces,'sg'),false,'Most Aces cannot leak into Set/Game tab');
-assert.equal(accepts({...localMostAces,price_status:'projection_only',odds:null}),true,
-  'Old issued ESÁ leader signal must remain visible without betting odds');
+const pricedMostAces={...localMostAces,odds_source:'rapidapi',provider_id:1,
+  captured_at:'2026-11-08T06:00:00Z',odds_market_name:'Most aces',price_basis:null,odds_contract_version:null};
+assert.equal(accepts(pricedMostAces),true,'VIAC ES with a real price must appear on offer');
+assert.equal(accepts(localMostAces),false,'An own statistical price is not a real price');
+assert.equal(accepts({...localMostAces,provider_id:null},'sg'),false,'Most Aces cannot leak into Set/Game tab');
+assert.equal(accepts({...localMostAces,price_status:'projection_only',odds:null}),false,
+  'A signal without odds is not offered');
 for(const [reason,field] of [
   ['not issued',{ace_winner_issued:false}],
   ['ESÁ-only signal masquerading as issued',{ace_winner_source:'issued_aces_signal_only'}],

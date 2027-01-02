@@ -1635,6 +1635,8 @@
       &&Number.isFinite(confidence)&&confidence>=.60&&confidence<=.93;
   }
   function authenticMarketSectionRow(row,key){
+    // Owner rule: aces are offered only at a real bookmaker price (mirrors the API).
+    if(key==='ace'&&aceWithoutMarketOdds(row))return false;
     // Issued BlinQ statistical Most Aces prices have no provider ID. They
     // still belong in VIAC ES after strict frozen-contract validation.
     return authenticLiveProjection(row)||(key==='ace'&&(
@@ -3241,14 +3243,12 @@
     metrics.push(metric(d.market,lcopy('Prediction','Predikcia','Predikce')+' '+d.projection.toFixed(2),true));
     const oddsPrice=aceOfferPrice(row);
     if(oddsPrice)metrics.push(metric(oddsPrice.label,oddsPrice.value,false,oddsPrice.marks));
-    const localPrice=!oddsPrice?localAceOfferDisplayPrice(row):null;
-    if(localPrice)metrics.push(metric(localPrice.label,localPrice.value));
     const modelBand=!oddsPrice?localAceOuModelBand(row):null;
     if(modelBand)metrics.push(metric(lcopy('Model range (not bookmaker odds)','Modelové pásmo (nie kurz bookmakera)','Modelové pásmo (nejde o kurz bookmakera)'),modelBand,true));
     if(Number.isFinite(d.opponentProjection)&&d.opponentProjection>0)metrics.push(metric(lcopy('Opponent prediction','Predikcia súpera','Predikce soupeře'),d.opponentProjection.toFixed(2)));
     if(Number.isFinite(d.gap)&&d.gap>0)metrics.push(metric(lcopy('Prediction gap','Rozdiel predikcie','Rozdíl predikce'),'+'+d.gap.toFixed(2)));
     if(Number.isFinite(d.confidence)&&d.confidence>0)metrics.push(metric(lcopy('Model confidence','Istota modelu','Jistota modelu'),pct(d.confidence)));
-    if(Number.isFinite(d.line)&&d.line>0)metrics.push(metric(localPrice?lcopy('Model line','Modelová hranica','Modelová hranice'):lcopy('Market line','Hranica trhu','Hranice trhu'),`${d.side?d.side+' ':''}${d.line.toFixed(1)}`));
+    if(Number.isFinite(d.line)&&d.line>0)metrics.push(metric(oddsPrice?lcopy('Market line','Hranica trhu','Hranice trhu'):lcopy('Model line','Modelová hranica','Modelová hranice'),`${d.side?d.side+' ':''}${d.line.toFixed(1)}`));
     if(Number.isFinite(d.p1Samples)&&d.p1Samples>0)metrics.push(metric(d.p1Name+' · '+lcopy('sample','vzorka','vzorek'),Math.trunc(d.p1Samples)));
     if(Number.isFinite(d.p2Samples)&&d.p2Samples>0)metrics.push(metric(d.p2Name+' · '+lcopy('sample','vzorka','vzorek'),Math.trunc(d.p2Samples)));
     const surfaceParts=[];
@@ -3506,8 +3506,7 @@
       &&(issued===null||(captured<=issued&&issued<scheduled))){
       return {value:provider.toFixed(2),label:lcopy('Odds','Kurz','Kurz'),marks:skMarks(row)};
     }
-    if(isTotal)return null;
-    return {value:'—',label:lcopy('No verified bookmaker odds','Bez overeného kurzu','Bez ověřeného kurzu'),marks:skMarks({sk_books:row?.sk_books})};
+    return null;
   }
   // Locally statistically grounded ACES odds: approved 1.60–1.80 range.
   // Stable event/selection hash chooses cents inside that range. These local
@@ -3608,23 +3607,6 @@
     if(under>mean+1.0)options.push('U '+under.toFixed(1));
     return options.length?options.join(' / '):null;
   }
-  function localAceOfferDisplayPrice(row){
-    // Existing approved BlinQ statistical display basis, only for the exact
-    // locally prepared player-total OVER line. Never relabel as bookmaker odds
-    // and never put a number in row.odds or the issued-results ledger.
-    if(String(row?.market||'').toLowerCase()!=='aces'
-      ||row?.price_status!=='projection_only'||row?.odds!=null
-      ||row?.price_contract!=='player_total_ou'
-      ||row?.local_ou_line_basis!=='model_projection_min_gt_1_ace_v2')return null;
-    const p1=String(row?.player1?.id||''),p2=String(row?.player2?.id||'');
-    if(!p1||!p2||p1===p2||!authenticLocalAceProjection(row)||row?.betting?.odds!=null
-      ||row?.provider_id!=null||row?.odds_source||row?.odds_bookmaker||row?.odds_contract_version)return null;
-    if(row?.betting?.selection_id&&String(row.betting.selection_id)!==String(row?.selection_id||''))return null;
-    const line=localAceOuDisplayLine(row);
-    if(!Number.isFinite(line)||row?.ou_side!=='over'||Number(row?.market_line)!==line)return null;
-    const value=stableAceDisplayOdds(row);
-    return Number.isFinite(value)?{value:value.toFixed(2),label:lcopy('BlinQ odds','BlinQ kurz','BlinQ kurz')}:null;
-  }
   function tennisProjectionCardLabels(row){
     if(state.ui?.presentation_flags?.tennis_projection_labels_v1!==true)return '';
     const market=String(row?.market||row?.projection_metric||'').toLowerCase();
@@ -3636,7 +3618,7 @@
       labels.push(threeWay?lcopy('Draw loses','Remíza prehráva','Remíza prohrává'):
         lcopy('Draw does not lose','Remíza neprehráva','Remíza neprohrává'));
     }
-    const local=Boolean(localAceOfferDisplayPrice(row)||localAceOuModelBand(row))
+    const local=Boolean(localAceOuModelBand(row))
       ||Number.isFinite(verifiedFrozenMostAcesLocalOdds(row))||authenticAceWinnerProjection(row);
     if(local)labels.push(lcopy('Statistical prediction, not bookmaker odds','Štatistická predikcia, nie kurz stávkovej','Statistická predikce, ne kurz sázkové kanceláře'));
     return labels.map(text=>'<small class="tennis-projection-label">'+escapeHtml(publicText(text))+'</small>').join('');
@@ -3644,15 +3626,10 @@
   function projectionOddsHtml(row){
     const odds=[row?.odds,row?.betting?.odds].map(value=>firstFinite(value)).find(value=>Number.isFinite(value)&&value>1);
     const realOddsText=Number.isFinite(odds)&&odds>1?odds.toFixed(2):'—';
-    // Verified exact bookmaker O/U has priority; local statistical odds
-    // are explicitly labelled, with no SK marks and no changes to source prices.
     const price=aceOfferPrice(row);
     if(price)return hubNumberHtml(price.value,price.label,price.marks);
-    if(String(row?.market||'').toLowerCase()==='aces'){
-      const localPrice=localAceOfferDisplayPrice(row);
-      if(localPrice)return hubNumberHtml(localPrice.value,localPrice.label);
-      return hubNumberHtml('—',lcopy('No O/U price','Bez O/U kurzu','Bez O/U kurzu'));
-    }
+    // Unpriced aces never enter the offer; no note and no own number stands in for odds.
+    if(['aces','most_aces'].includes(String(row?.market||'').toLowerCase()))return '';
     if(authenticLiveProjection(row))return hubNumberHtml(realOddsText,lcopy('odds','kurz','kurz'),skMarks(row));
     // DF/GAMES/SETS stay provider-only.
     const reason=lcopy('Market odds unavailable','Trhový kurz nie je dostupný','Tržní kurz není dostupný');

@@ -57,25 +57,21 @@ CHECK = r"""() => {
     betting:{market:'match_winner',odds:1.65,selection_id:'A',selection:'Alpha',
       betting_day:'2026-11-15'}});
   const top=[todayTop('top1',.79),todayTop('top2',.74)];
-  const ace={...base,event_id:'ace',market:'aces',price_status:'projection_only',
-    price_contract:'player_total_ou',odds:null,
-    projection_model:'ace-count-projection-v4',
-    projection:8.1,opponent_projection:3.4,projection_confidence:.78};
-  const conf=.78,statOdds=Math.round((1.70-.20*(conf-.60)/.33+1e-10)*100)/100;
-  const more={...base,event_id:'most-aces',market:'most_aces',
-    price_contract:'player_superiority',price_status:'priced_projection',
-    odds:statOdds,odds_source:'blinq_statistical',
-    price_basis:'blinq_user_most_aces_confidence_band_v1',
-    odds_contract_version:'most_aces_local_statistical_v1',
-    provider_id:null,captured_at:null,market_line:null,ou_side:null,
-    projection_model:'ace-count-projection-v4',
-    projection:8.1,opponent_projection:3.4,projection_confidence:conf};
+  const real={price_status:'priced_projection',odds:1.8,captured_at:'2026-11-15T08:00:00Z',
+    projection_model:'ace-count-projection-v4',projection:8.1,opponent_projection:3.4,projection_confidence:.78};
+  const ace={...base,...real,event_id:'ace',market:'aces',price_contract:'player_total_ou',market_line:6.5,ou_side:'over',
+    provider_id:2,odds_source:'propline',odds_bookmaker:'Example Book',odds_contract_version:'ace_df_real_api_v1'};
+  const more={...base,...real,event_id:'most-aces',market:'most_aces',price_contract:'player_superiority',
+    provider_id:1,odds_source:'rapidapi',odds_market_name:'Most aces'};
+  const unpriced=[{...ace,event_id:'ace-own',odds:null,price_status:'projection_only',provider_id:null,captured_at:null,odds_source:null},
+    {...more,event_id:'most-own',odds:1.59,provider_id:null,captured_at:null,odds_source:'blinq_statistical',
+      price_basis:'blinq_user_most_aces_confidence_band_v1',odds_contract_version:'most_aces_local_statistical_v1'}];
   const allSection=(n)=>({visible_picks:'ALL',blur_remaining:false,
     enabled:true,see_all:true,returned:n,total:n,
     locked_count:0,display_state:'active',slot_states:[]});
   s.feed={account:{plan:'admin',is_admin:true,status:'active'},ready:true,
     daily_picks:top,top_daily_picks:top,prime_picks:[],value_picks:[],
-    ace_picks:[ace,more],doubles_picks:[],sg_picks:[],upcoming:[],results:[],
+    ace_picks:[...unpriced,ace,more],doubles_picks:[],sg_picks:[],upcoming:[],results:[],
     entitlements:{plan:'admin',sections:{
       daily:allSection(2),ace:allSection(1),ace_winner:allSection(1),
       value:allSection(0),prime:allSection(0)}}};
@@ -123,8 +119,9 @@ ACE_VISUAL_CHECK = r"""() => {
   const base={event_id:'synthetic-local-ace-ui',scheduled_at:'2026-11-15T16:00:00Z',tour:'ATP',tournament:'ITF synthetic test',surface:'clay',
     player1:{id:'A',name:'Synthetic Player Alpha'},player2:{id:'B',name:'Synthetic Player Beta'},selection_id:'A',
     pick:'Synthetic Player Alpha Over 1.5 Aces',selection:'Synthetic Player Alpha Over 1.5 Aces',market:'aces',
-    price_status:'projection_only',price_contract:'player_total_ou',market_line:1.5,ou_side:'over',
-    local_ou_line_basis:'model_projection_min_gt_1_ace_v2',odds:null,projection_model:'ace-count-projection-v4',
+    price_status:'priced_projection',price_contract:'player_total_ou',market_line:1.5,ou_side:'over',sk_books:['n','t','f'],
+    provider_id:2,odds_source:'propline',odds_bookmaker:'Example Book',odds_contract_version:'ace_df_real_api_v1',
+    captured_at:'2026-11-15T08:00:00Z',odds:1.65,projection_model:'ace-count-projection-v4',
     projection:2.71,opponent_projection:1.3,projection_confidence:.745,projection_scope:'player',projection_metric:'aces',
     projection_subject:'Synthetic Player Alpha',projection_samples:{player1:25,player2:30},data_depth:.95};
   const allSection={visible_picks:'ALL',blur_remaining:false,enabled:true,see_all:true,returned:1,total:1,locked_count:0,display_state:'active',slot_states:[]};
@@ -137,14 +134,16 @@ ACE_VISUAL_CHECK = r"""() => {
   if(!cell||!num||!label)throw Error('Missing local Aces price cell or label');
   if(document.body.classList.contains('blinq-admin')||document.body.classList.contains('bqm-enabled')!==(innerWidth<=900))throw Error('Wrong responsive member layout');
   const rr=cell.getBoundingClientRect(),nn=num.getBoundingClientRect(),ll=label.getBoundingClientRect(),cc=card.getBoundingClientRect();
-  const expected=t.stableAceDisplayOdds(base).toFixed(2);
-  if(num.innerText.trim()!==expected||label.textContent.trim()!=='BlinQ kurz'||!cell.innerText.toLowerCase().includes('blinq'))throw Error('Incorrect local Aces display: '+cell.innerText);
+  const expected='1.65';
+  if(num.innerText.trim()!==expected||label.textContent.trim()!=='Kurz'||cell.innerText.toLowerCase().includes('blinq'))throw Error('Incorrect local Aces display: '+cell.innerText);
   if(rr.width<=0||nn.width<=0||ll.width<=0||ll.height<=0||getComputedStyle(label).display==='none'||getComputedStyle(label).visibility==='hidden')throw Error('Hidden local price or label');
   if(nn.left<rr.left-1||nn.right>rr.right+1||num.scrollWidth>cell.clientWidth+1||ll.left<rr.left-1||ll.right>rr.right+1||label.scrollWidth>cell.clientWidth+1||cc.left<0||cc.right>innerWidth+1)throw Error('Local price or label overflows its cell/card');
-  if(base.odds!==null||base.price_status!=='projection_only')throw Error('Source price changed');
-  if(!t.aceProjectionDetailHtml(base).includes('Modelové pásmo (nie kurz bookmakera)'))throw Error('Model range missing in Detail');
+  if(base.odds!==1.65||base.price_status!=='priced_projection')throw Error('Source price changed');
+  if(t.aceProjectionDetailHtml(base).includes('BlinQ kurz'))throw Error('Own price in Detail');
+  const dots=cell.querySelector('.sk-marks').getBoundingClientRect();
+  if(dots.bottom>ll.top+1&&dots.left<ll.right)throw Error('Dots overlap the label');
   const after=cell.innerHTML;
-  const before=t.hubNumberHtml(t.localAceOuModelBand(base),t.lcopy('MODEL RANGE · No O/U price','MODELOVÉ PÁSMO · Bez O/U kurzu','MODELOVÉ PÁSMO · Bez O/U kurzu'));
+  const before=t.hubNumberHtml('1.65','Kurz');
   t.aceVisualEvidence={cell,after,before};
   return {width:window.innerWidth,expected,cellWidth:rr.width,numberWidth:nn.width};
 }"""

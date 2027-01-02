@@ -661,7 +661,7 @@ class ReleaseStore:
             # The API can commit a rename even if gh cannot parse its response.
             # Only reconcile this known ambiguous diagnostic, never retry it.
             if (self.repository != "BackstageTalks/tbt-data"
-                    or self.tag != "tbt-data-v1" or method != "PATCH"
+                    or self.tag not in ("tbt-data-v1", "tbt-predictions-v1") or method != "PATCH"
                     or not name or "unexpected end of JSON input" not in str(exc)):
                 raise
             current = self._release_asset_inventory()

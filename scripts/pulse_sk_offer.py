@@ -661,11 +661,11 @@ def shadow_totals(fresh, links, alternatives):
 
 
 def price_most_aces(cards, links, now):
-    """The model's player on the real three-way market instead of BlinQ's own price."""
+    """The model's player on the real three-way market; a Slovak price replaces any other one."""
     rows, priced, low = [], 0, 0
     for card in cards:
         slot, found = _slot(card), []
-        if card.get("market") == "most_aces" and card.get("odds") is None and slot is not None and _open(card, now):
+        if card.get("market") == "most_aces" and slot is not None and _open(card, now):
             for event, order in links.get(str(card.get("event_id")), ()):
                 if event.get("most"):
                     book_slot = next(book for book, model in order.items() if model == slot)

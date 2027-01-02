@@ -21,7 +21,7 @@ def _setting(name, env):
     return value if 0 < value < 100 else 0.0
 
 
-def _published(ledger, market, day):
+def published(ledger, market, day):
     """Matches of the day that already have a public pick in this market."""
     return {str(row.get("event_id")) for row in ledger or [] if isinstance(row, dict)
             for item in row.get("market_publications") or []
@@ -50,7 +50,7 @@ def apply(rows, market, ledger, day, now, env=None):
     if not (limit or gap) or not mine:
         return list(rows), {"candidates": len(mine), "published_before": 0, "kept": len(mine)}
     # A match issued earlier today stays: publication never replaces or drops it.
-    issued = _published(ledger, market, day)
+    issued = published(ledger, market, day)
     # A match too close to its start would be left out later and must not take a place.
     cutoff = cutoff_minutes(ledger, now)
     fresh = sorted((row for row in mine if str(row.get("event_id")) not in issued

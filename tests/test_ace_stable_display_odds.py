@@ -45,7 +45,7 @@ assert.equal(value, sandbox.stableAceDisplayOdds({...row}));
 assert.equal(sandbox.stableAceDisplayOdds({...row, market: 'games'}).toString(), 'NaN');
 assert.equal(row.odds, 2.00, 'underlying provider quote unchanged');
 assert.equal(row.odds, JSON.parse(original).odds, 'original provider price unchanged');
-assert(sandbox.projectionOddsHtml(row).includes('Bez O/U kurzu'));
+assert(sandbox.projectionOddsHtml(row)==='');
 
 const local={
   ...row, odds:null, price_status:'projection_only',
@@ -56,7 +56,7 @@ const local={
 sandbox.normalizeFeedAceOdds({ace_picks:[local],results:[]});
 assert.equal(local.ui_local_ace_ou_line,9.5);
 assert.equal(local.statistical_ace_odds,value,'BlinQ local fallback restored');
-assert(sandbox.projectionOddsHtml(local).includes('Bez O/U kurzu'),'own estimate is not shown as odds');
+assert(sandbox.projectionOddsHtml(local)==='','own estimate is not shown as odds');
 assert.equal(local.price_status,'projection_only');
 assert.equal(local.odds,null);
 assert(Number.isNaN(sandbox.localAceOuDisplayLine({...local,selection_id:'wrong'})));
@@ -69,7 +69,7 @@ const legacy2={...local,odds:2,price_status:'priced_projection',
   odds_bookmaker:'Book',captured_at:'2026-11-02T07:00:00Z'};
 sandbox.normalizeFeedAceOdds({ace_picks:[legacy2],results:[]});
 assert.equal(legacy2.statistical_ace_odds,value);
-assert(sandbox.projectionOddsHtml(legacy2).includes('Bez O/U kurzu'));
+assert(sandbox.projectionOddsHtml(legacy2)==='');
 assert.equal(legacy2.odds,2);
 
 
@@ -100,7 +100,7 @@ for(const [event_id,selection_id,scheduled_at,telegramOdds] of novemberPicks){
   sandbox.normalizeFeedAceOdds({ace_picks:[pick],results:[]});
   assert.equal(pick.statistical_ace_odds,undefined);
   assert(expected>=1.60&&expected<=1.80);
-  assert(sandbox.projectionOddsHtml(pick).includes('Bez O/U kurzu'));
+  assert(sandbox.projectionOddsHtml(pick)==='');
   assert(!sandbox.projectionOddsHtml(pick).includes('2.00'));
   assert.equal(pick.odds,2.00,'provider price/provenance must remain frozen');
   const results={event_id,scheduled_at,market_publications:[{...pick,statistical_ace_odds:undefined}]};
@@ -110,12 +110,12 @@ for(const [event_id,selection_id,scheduled_at,telegramOdds] of novemberPicks){
   const future={...pick,statistical_ace_odds:undefined,scheduled_at:'2026-11-02T13:00:00Z'};
   sandbox.normalizeFeedAceOdds({ace_picks:[future],results:[]});
   assert.equal(future.statistical_ace_odds,undefined,'No future quote without an O/U contract');
-  assert(sandbox.projectionOddsHtml(future).includes('Bez O/U kurzu'));
+  assert(sandbox.projectionOddsHtml(future)==='');
   assert(!sandbox.projectionOddsHtml(future).includes('2.00'));
   const nextYear={...pick,statistical_ace_odds:undefined,scheduled_at:'2027-05-02T13:00:00Z'};
   sandbox.normalizeFeedAceOdds({ace_picks:[nextYear],results:[]});
   assert.equal(nextYear.statistical_ace_odds,undefined,'Future Aces count insight remains unpriced');
-  assert(sandbox.projectionOddsHtml(nextYear).includes('Bez O/U kurzu'));
+  assert(sandbox.projectionOddsHtml(nextYear)==='');
   const futureResults={
     event_id,scheduled_at:nextYear.scheduled_at,
     market_publications:[{...nextYear,statistical_ace_odds:undefined}]
@@ -127,7 +127,7 @@ for(const [event_id,selection_id,scheduled_at,telegramOdds] of novemberPicks){
 const unverified = {...real, odds_bookmaker: ''};
 sandbox.normalizeFeedAceOdds({ace_picks:[unverified],results:[]});
 assert.equal(unverified.statistical_ace_odds,undefined);
-assert(sandbox.projectionOddsHtml(unverified).includes('Bez O/U kurzu'));
+assert(sandbox.projectionOddsHtml(unverified)==='');
 const result = {
   event_id:'ace-1',scheduled_at:row.scheduled_at,
   market_publications:[{
@@ -160,7 +160,7 @@ const historical = {
 sandbox.normalizeFeedAceOdds({ace_picks:[],results:[historical]});
 assert.equal(historical.market_publications[0].statistical_ace_odds,undefined);
 assert(sandbox.projectionOddsHtml({...row, market: 'double_faults'}).includes('2.00'));
-assert(sandbox.projectionOddsHtml({...row, market: 'aces', price_status: 'projection_only'}).includes('Bez O/U kurzu'));
+assert(sandbox.projectionOddsHtml({...row, market: 'aces', price_status: 'projection_only'})==='');
 const values = new Set();
 for(let i=0;i<200;i++){
   const v = sandbox.stableAceDisplayOdds({

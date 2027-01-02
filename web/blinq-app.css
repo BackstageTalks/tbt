@@ -12168,6 +12168,7 @@ body#blinqPremium.blinq-admin .admin-dashboard-kpi-switches .admin-inline-check 
 /* Dots of the Slovak bookmakers that list the pick, always behind the odds and always stacked, so the price never moves. */
 .tt-book-dot,.sk-marks i{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%}
 .sk-marks{display:inline-flex;flex-direction:column;gap:2px;margin:-5px 0 -5px 6px;vertical-align:middle}.sk-marks :is(i,.tt-book-dot){width:6px;height:6px}
+.sk-marks:has(>:nth-child(3)){position:relative;top:-5px}
 @media(max-width:900px){.sk-marks{margin-left:4px}.sk-marks :is(i,.tt-book-dot){width:5px;height:5px}}
 
 /* Admin: accounts by 20 and collapsed banner devices. */

@@ -57,6 +57,7 @@ from tbt.services.publication import (
 )
 from tbt.services import aces_limits
 from tbt.services.ace_selection import select_ace_picks, select_ace_winner_picks
+from tbt.services.ace_market_price import priced_candidates
 from tbt.services.most_aces_pricing import freeze_most_aces_price
 from ace_working_odds import eligible_local_ace_projection, verified_ace_odds, local_player_aces_ou
 from pulse_sk_offer import verified_contract
@@ -1070,9 +1071,13 @@ def _publish_predictions(
     # Model selection precedes bookmaker discovery. Freeze an exact provider
     # price or the owner's full-value local fallback in BOTH ledger and feed.
     # Only the surest aces of the day, both settings off by default (Admin → Ponuka → Esá).
-    ace_picks, aces_kept = aces_limits.apply(ace_picks or [], "aces", ledger, public_offer_day, now)
+    # Aces without a real bookmaker price are not offered; offer_shadow still records them.
+    ace_picks = priced_candidates(ace_picks, aces_limits.published(ledger, "aces", public_offer_day))
+    ace_winner_picks = priced_candidates(
+        ace_winner_picks, aces_limits.published(ledger, "most_aces", public_offer_day))
+    ace_picks, aces_kept = aces_limits.apply(ace_picks, "aces", ledger, public_offer_day, now)
     ace_winner_picks, most_aces_kept = aces_limits.apply(
-        ace_winner_picks or [], "most_aces", ledger, public_offer_day, now)
+        ace_winner_picks, "most_aces", ledger, public_offer_day, now)
     print(json.dumps({"aces_limits": {"aces": aces_kept, "most_aces": most_aces_kept}}), flush=True)
     issued_ace_picks = list(ace_picks) + [
         freeze_most_aces_price(row) for row in ace_winner_picks
