@@ -1,14 +1,12 @@
 name: BlinQ slovenské hranice na esá (PulseScore)
-# Two reads: the external cron at 04:50 Bratislava takes the whole offer before the morning model, and every hour from 08:05
-# to 22:05 (UTC+1) one page of each bookmaker in its window is read and the offer is refreshed right after it.
+# External cron owns the time, in Bratislava time: 04:50 book=all before the morning model, and every hour 08:05-22:05
+# book=hourly: one page of each bookmaker in its window, then the offer refresh.
 # One key per bookmaker, 500 calls a month each: PULSE_TS Tipsport, PULSE_K Fortuna, PULSE_L Niké. No CDB, no publication here.
 on:
-  schedule:
-    - cron: '5 7-21 * * *'
   workflow_dispatch:
     inputs:
       book:
-        description: all = full morning read, first = only the first page of every bookmaker, one bookmaker = its first page
+        description: all = full morning read, first = only the first page of every bookmaker, hourly = first pages by the hour and an offer refresh, one bookmaker = its first page
         type: choice
         options: [all, first, hourly, tipsport, fortuna-sk, nike-sk]
         default: all
@@ -31,7 +29,7 @@ jobs:
           PYTHONPATH: api:scripts
           TBT_PULSE_PAGE_EVIDENCE: ${{ vars.TBT_PULSE_PAGE_EVIDENCE }}
           BLINQ_PULSE_FREE_KEYS: ${{ vars.BLINQ_PULSE_FREE_KEYS == 'false' && 'false' || 'true' }}
-          PULSE_TENNIS_BOOK: ${{ github.event_name == 'schedule' && 'hourly' || inputs.book }}
+          PULSE_TENNIS_BOOK: ${{ inputs.book }}
           PULSE_TENNIS_BOOKS: ${{ vars.PULSE_TENNIS_BOOKS }}
           PULSE_TENNIS_TIPSPORT: ${{ secrets.PULSE_TS || secrets.TS }}
           PULSE_TENNIS_FORTUNA: ${{ secrets.PULSE_K }}
@@ -51,7 +49,7 @@ jobs:
   refresh:
     # Same guard as the external hourly call: a running refresh is never doubled.
     needs: collect
-    if: ${{ !cancelled() && needs.collect.result != 'skipped' && (github.event_name == 'schedule' || inputs.book == 'hourly') }}
+    if: ${{ !cancelled() && needs.collect.result != 'skipped' && inputs.book == 'hourly' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

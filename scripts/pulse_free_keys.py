@@ -181,6 +181,10 @@ def collect(state, now, get, pause=time.sleep, clock=None, env=None):
                            sk.load_offer(state, observed, part)
                            if row.get("book") in sk.BOOKS and row.get("event_id")}
         for book, responses in pages.items():
+            if responses and report[book]["status"] == "ok":
+                # The whole offer of this bookmaker was read: a match that is missing was withdrawn.
+                for part in prior:
+                    prior[part] = {key: row for key, row in prior[part].items() if key[0] != book}
             identities = {}
             for events, _ in responses:
                 for event in events:
@@ -204,6 +208,9 @@ def collect(state, now, get, pause=time.sleep, clock=None, env=None):
                 report[book]["lines"] += sum(len(row.get("lines") or []) for row in singles)
                 markets[sk.DOUBLES_SECTION] += doubles
                 for name, rows in sk.sections(book, events, captured).items():
+                    if env.get("BLINQ_SK_LAG_V1_ENABLED") == "true" and name == "vitaz":
+                        for row in rows:
+                            row["captured_at"] = captured.isoformat()
                     markets[name] += rows
         state.data["offer"] = {"captured_at": observed.isoformat(),
                                **{part: list(rows.values()) for part, rows in prior.items()},
@@ -218,14 +225,19 @@ def collect(state, now, get, pause=time.sleep, clock=None, env=None):
                   for slot in calls if values[slot] and slot not in aliases},
               "matches_by_section": {name: len(rows) for name, rows in markets.items()}}
     if sum(successful.values()):
+        name = f"pages/{now:%Y-%m-%d-%H%M%S}-pulse-sk"
+        board = {"schema": 1, "captured_at": observed.isoformat(),
+                 **sk.page_evidence(pages, coverage, env.get("TBT_PULSE_PAGE_EVIDENCE") == "true"),
+                 "coverage": {book: report[book]["status"] for book in books},
+                 "price": ["market", "period", "outcome", "line", "name", "odds"], "sections": markets}
         try:
-            state.archive(f"pages/{now:%Y-%m-%d-%H%M%S}-pulse-sk",
-                          {"schema": 1, "captured_at": observed.isoformat(),
-                           **sk.page_evidence(pages, coverage, env.get("TBT_PULSE_PAGE_EVIDENCE") == "true"),
-                           "coverage": {book: report[book]["status"] for book in books},
-                           "price": ["market", "period", "outcome", "line", "name", "odds"], "sections": markets})
+            state.archive(name, board)
         except Exception as error:
             result["archive"] = type(error).__name__
+        else:
+            if env.get("BLINQ_SK_LAG_V1_ENABLED") == "true":
+                from sk_lag_live import after_archive
+                result["sk_lag_shadow"] = after_archive(state, name, board, clock=clock)
     return result
 
 

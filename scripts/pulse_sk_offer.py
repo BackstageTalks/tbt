@@ -883,7 +883,7 @@ def main():
     else:
         asked = os.environ.get("PULSE_TENNIS_BOOK", "").strip()
         result = collect(State("pulse-sk"), now, clock=lambda: datetime.now(timezone.utc),
-                         pages_cap=1 if asked == "first" or asked in READ else None,
+                         pages_cap=1 if asked in ("first", "hourly", *READ) else None,
                          books=(asked,) if asked in READ else READ)
         if result["calls"] and os.getenv("RUNNER_TEMP"):
             from tbt.providers.quota_sample import _stage
