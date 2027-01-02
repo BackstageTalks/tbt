@@ -11,6 +11,7 @@ UTC = timezone.utc
 NOW = datetime(2026, 12, 31, 8, tzinfo=UTC)
 T = "PULSE_TENNIS_TIPSPORT"
 F = "PULSE_TENNIS_FORTUNA"
+N = "PULSE_TENNIS_NIKE"
 ENV = {T: "synthetic-t", F: "synthetic-f", free.FLAG: "true"}
 TIP = "tipsport"
 FORT = "fortuna-sk"
@@ -46,14 +47,15 @@ class FreeKeysTests(TestCase):
     def test_default_off_configuration(self):
         self.assertFalse(free.enabled({}))
         self.assertFalse(free.enabled({free.FLAG: "TRUE"}))
-        self.assertEqual(free.settings(ENV), ((TIP, FORT), 4))
+        self.assertEqual(free.settings(ENV), ((TIP, FORT, "nike-sk"), 4))
+        self.assertEqual(free.settings({**ENV, "PULSE_TENNIS_BOOK": "first"}), ((TIP, FORT, "nike-sk"), 1))
         self.assertEqual(free.settings({**ENV, "PULSE_TENNIS_BOOK": FORT}), ((FORT,), 1))
         self.assertEqual(free.settings({**ENV, "PULSE_TENNIS_BOOKS": "nike-sk,fortuna-sk"}), (("nike-sk", FORT), 4))
-        for bad in ("tipsport,tipsport", "not-a-book", "tipsport,fortuna-sk,nike-sk"):
+        for bad in ("tipsport,tipsport", "not-a-book"):
             with self.assertRaises(ValueError):
                 free.settings({**ENV, "PULSE_TENNIS_BOOKS": bad})
         with self.assertRaises(ValueError):
-            free.settings({**ENV, "PULSE_TENNIS_BOOK": "nike-sk"})
+            free.settings({**ENV, "PULSE_TENNIS_BOOKS": "tipsport", "PULSE_TENNIS_BOOK": "nike-sk"})
 
     def test_morning_hard_cap_independent(self):
         state = Store({"free_usage": {T: {"2026-12": 499}}})
@@ -106,19 +108,34 @@ class FreeKeysTests(TestCase):
         self.assertEqual(result["books"][TIP]["status"], "HTTP_401")
         self.assertEqual(result["books"][FORT]["status"], "ok")
 
-    def test_missing_uses_shared_fallback_once_not_per_book(self):
-        state = Store({"free_usage": {free.KEY: {"2026-12": 498}}, "usage": {free.KEY: {"2026-12": 1}}})
-        get = mock.Mock(return_value={"events": [], "hasNextPage": True})
-        result = self.run_collect(state, get, {free.KEY: "synthetic-fallback"})
-        get.assert_called_once_with(TIP, 1, "synthetic-fallback")
-        self.assertEqual(result["accounts"]["pulseFallback"]["used_this_month"], 500)
-        self.assertEqual(result["books"][FORT]["status"], "month_cap")
-        self.assertEqual(free.quota_samples(result, NOW)["pulseFallback"]["left"], 0)
-        get.reset_mock()
-        result = self.run_collect(state, get, {})
-        get.assert_not_called()
-        self.assertEqual(result["accounts"], {})
+    def test_missing_key_is_skipped_and_never_replaced(self):
+        get = mock.Mock(return_value={"events": []})
+        result = self.run_collect(Store(), get, {F: "synthetic-f", free.KEY: "synthetic-old"})
+        get.assert_called_once_with(FORT, 1, "synthetic-f")
         self.assertEqual(result["books"][TIP]["status"], "missing_key")
+        self.assertEqual(result["books"][FORT]["status"], "ok")
+        self.assertEqual(self.run_collect(Store(), get, {})["status"], "unavailable")
+
+    def test_hourly_windows_follow_local_time(self):
+        for hour, books in ((6, ()), (7, ("nike-sk",)), (9, (FORT, "nike-sk")), (11, (TIP, FORT, "nike-sk")),
+                            (18, (TIP, FORT)), (21, (TIP,)), (22, ())):
+            stamp = datetime(2027, 1, 10, hour, 5, tzinfo=UTC)
+            self.assertEqual(free.settings({**ENV, "PULSE_TENNIS_BOOK": "hourly"}, stamp), (books, 1))
+        get = mock.Mock()
+        result = free.collect(Store(), datetime(2027, 1, 10, 22, 5, tzinfo=UTC), get, env={**ENV, "PULSE_TENNIS_BOOK": "hourly"})
+        self.assertEqual((result["status"], result["calls"]), ("outside_hours", 0))
+        self.assertTrue(all(len(hours) == 11 for hours in free.HOURS.values()))
+        self.assertLessEqual((free.PAGES + 11 + 1) * 31, free.LIMIT)
+
+    def test_daytime_read_leaves_the_coming_mornings(self):
+        stamp = datetime(2027, 1, 21, 12, tzinfo=UTC)  # ten mornings remain, 40 calls
+        get = mock.Mock(return_value={"events": []})
+        env = {**ENV, "PULSE_TENNIS_BOOK": TIP}
+        for used, status in ((460, "morning_reserved"), (459, "ok")):
+            state = Store({"free_usage": {T: {"2027-01": used}}})
+            result = free.collect(state, stamp, get, pause=lambda _: None, env=env)
+            self.assertEqual(result["books"][TIP]["status"], status)
+        self.assertEqual(get.call_count, 1)
 
     def test_duplicate_slot_keys_quarantined(self):
         get = mock.Mock(return_value={"events": []})
@@ -178,12 +195,6 @@ class FreeKeysTests(TestCase):
             sk.main()
             self.assertEqual(get.call_count, 3)
             self.assertEqual({call.args[2] for call in get.call_args_list}, {"paid"})
-
-    def test_shared_fallback_refusal_does_not_repeat_same_key(self):
-        get = mock.Mock(side_effect=HTTPError("", 403, "", {}, None))
-        result = self.run_collect(Store(), get, {free.KEY: "synthetic-fallback"})
-        get.assert_called_once_with(TIP, 1, "synthetic-fallback")
-        self.assertEqual(result["books"][FORT]["status"], "key_refused")
 
     def test_duplicate_native_identity_conflict_is_quarantined(self):
         state = Store()

@@ -1,6 +1,6 @@
 name: BlinQ intraday prediction refresh (hourly)
 
-# Called hourly by the external cron (cron-job.org), ~08:00–21:00 Bratislava.
+# Called after every hourly Slovak price read (pulse-sk-offer.yml, 08–22 Bratislava) and by the external cron.
 # Runs data.yml mode=current-refresh: append-only intraday picks after the
 # confirmed morning offer (TBT_INTRADAY_APPEND), PropLine lines incl. aces.
 on:
@@ -34,8 +34,8 @@ jobs:
           set -euo pipefail
           hour=$(TZ=Europe/Bratislava date +%H)
           ok=true
-          if (( 10#$hour < 7 || 10#$hour > 21 )); then
-            echo "::notice::Outside intraday window (07–21 Bratislava): $hour"; ok=false
+          if (( 10#$hour < 7 || 10#$hour > 22 )); then
+            echo "::notice::Outside intraday window (07–22 Bratislava): $hour"; ok=false
           fi
           if ! [[ "$MAX_REQUESTS" =~ ^[0-9]+$ ]] || (( MAX_REQUESTS < 1 || MAX_REQUESTS > 2000 )); then
             echo "::error::max_requests must be 1..2000"; exit 1
