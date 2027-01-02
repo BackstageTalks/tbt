@@ -86,32 +86,108 @@ def tennis(report, now):
     return out
 
 
-def table_tennis(report, observed_at, now):
-    """Current TTBT2 private rule-score.json; cohorts are NOT paired."""
+def _tt_top(report, shadow, cards, now):
+    """Separate TOP samples only. Use official settlement semantics for 72% subset."""
     if not isinstance(report, dict):
-        return _empty("TT")
-    if not _fresh(observed_at, now, 24 * 3600):
-        return _empty("TT", "stale_or_unverified_report_time")
+        return None
     rules = report.get("rules")
     if not isinstance(rules, dict) or not all(k in rules for k in (TT_CHAMPION, TT_SHADOW)):
-        return _empty("TT", "current_rule_pair_missing")
-    minimum = _count(report["review_after"])
-    if minimum < 1:
-        raise ValueError("invalid review minimum")
-    metrics = {}
-    for side, name in (("production", TT_CHAMPION), ("candidate", TT_SHADOW)):
+        return None
+    top = {}
+    for side, name in (("v3_72", TT_CHAMPION), ("v5_60", TT_SHADOW)):
         row = rules[name]
         n, wins = _count(row["n"]), _count(row["wins"])
         if wins > n:
             raise ValueError("wins exceed settled")
-        metrics[side] = {"settled": n, "wins": wins, "accuracy": wins/n if n else None,
-                         "pending": _count(row["pending"])}
-    # Existing V5 shadow code currently uses 60%, V3 uses 72%. Separate
-    # selection cohorts cannot prove paired model quality, at any sample size.
-    return dict(_empty("TT", "different_rules_unpaired"), champion=TT_CHAMPION,
-                candidate=TT_SHADOW, metrics=metrics, minimum=minimum,
-                comparison="separate_selection_cohorts", thresholds={"production": .72, "candidate": .60})
+        top[side] = {"settled": n, "wins": wins, "pending": _count(row["pending"])}
+    top["v5_72"] = None
+    if isinstance(shadow, list) and isinstance(cards, dict):
+        n = wins = pending = 0
+        seen = set()
+        for batch in shadow:
+            if batch.get("rule") != TT_SHADOW:
+                raise ValueError("unexpected rule")
+            for event_id, pick in batch["picks"].items():
+                if event_id in seen:
+                    raise ValueError("duplicate pick")
+                seen.add(event_id)
+                if _metric(pick["probability"]) < .72:
+                    continue
+                r = cards.get(event_id)
+                ids = pick["ids"]
+                if (not isinstance(r, list) or len(r) <= 10 or r[0] != event_id
+                        or r[1] != pick["start"] or len(ids) != 2 or ids[0] == ids[1]
+                        or set(r[8:10]) != set(ids)):
+                    continue
+                if r[7] != "final" or _stamp(r[10]) > now:
+                    pending += 1
+                    continue
+                score = r[4:6] if r[8:10] == ids else r[4:6][::-1]
+                if sorted(score) not in ([0,3], [1,3], [2,3]) or _stamp(r[10]) <= _stamp(pick["start"]):
+                    continue
+                side = pick["side"]
+                if type(side) is not int or side not in (0,1):
+                    raise ValueError("invalid side")
+                n += 1
+                wins += score[side] == 3
+        if n > top["v5_60"]["settled"] or wins > top["v5_60"]["wins"] or pending > top["v5_60"]["pending"]:
+            raise ValueError("subset conflicts with full rule counts")
+        top["v5_72"] = {"settled": n, "wins": wins, "pending": pending}
+    return top
 
+
+def _stamp(value):
+    t = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if t.tzinfo is None:
+        raise ValueError("timestamp lacks timezone")
+    return t
+
+
+def table_tennis(report, observed_at, now, paired=None, shadow=None, cards=None):
+    """Existing TTBT2 paired score is primary; TOP selection cohorts supplementary."""
+    if not isinstance(paired, dict) and not isinstance(report, dict):
+        return _empty("TT")
+    if not _fresh(observed_at, now, 24 * 3600):
+        return _empty("TT", "stale_or_unverified_report_time")
+    out = dict(_empty("TT", "paired_evidence_missing"), champion="elite-v3-01",
+               candidate="elite-v5-01")
+    try:
+        out["top_selections"] = _tt_top(report, shadow, cards, now)
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+        out["top_selections"] = None
+    if paired is None:
+        return out
+    if not isinstance(paired, dict) or paired.get("version") != "elite-v5-01":
+        raise ValueError("unexpected paired version")
+    minimum = _count(paired["review_after"])
+    issued = _count(paired["issued"])
+    if minimum < 1:
+        raise ValueError("invalid review minimum")
+    p = paired["paired"]
+    n = _count(p["v3"]["n"])
+    if any(_count(p[k]["n"]) != n for k in ("v5", "market")) or n > issued:
+        raise ValueError("different paired cohorts")
+    metrics = {side: {"accuracy": _metric(p[name]["accuracy"]),
+                      "log_loss": _metric(p[name]["logloss"], 100),
+                      "brier_score": _metric(p[name]["brier"])}
+               for side, name in (("production", "v3"), ("candidate", "v5"))} if n else None
+    settled_v3, settled_v5 = (_count(paired["picks"][k]["n"]) for k in ("v3", "v5"))
+    if settled_v3 > n or settled_v5 > n:
+        raise ValueError("invalid pick sample")
+    gate = paired.get("passed")
+    if gate is not None and type(gate) is not bool:
+        raise ValueError("invalid paired gate")
+    if gate is not None and (settled_v5 < minimum or not settled_v3):
+        raise ValueError("premature paired gate")
+    out.update(metrics=metrics, settled=n, minimum=minimum, settled_v5_picks=settled_v5,
+               comparison="paired_forward", existing_gate=gate)
+    if gate is True:
+        out.update(decision="REVIEW", reason="existing_gate_ready", review_required=True)
+    elif gate is False:
+        out["reason"] = "existing_gate_not_met"
+    else:
+        out["reason"] = "awaiting_existing_sample"
+    return out
 
 def handball(report, observed_at, now):
     """Existing hbt.py evaluate baseline output, never current model proof."""
@@ -135,13 +211,13 @@ def handball(report, observed_at, now):
                 comparison="offline_baseline_only")
 
 
-def build(ten=None, tt=None, hb=None, *, tt_observed_at=None, hb_observed_at=None, now=None):
+def build(ten=None, tt=None, hb=None, *, tt_observed_at=None, hb_observed_at=None, tt_paired=None, tt_shadow=None, tt_cards=None, now=None):
     now = now or datetime.now(timezone.utc)
     if now.tzinfo is None:
         raise ValueError("UTC-aware current time required")
     results = []
     for sport, fn, args in (("TEN", tennis, (ten, now)),
-                            ("TT", table_tennis, (tt, tt_observed_at, now)),
+                            ("TT", table_tennis, (tt, tt_observed_at, now, tt_paired, tt_shadow, tt_cards)),
                             ("HB", handball, (hb, hb_observed_at, now))):
         try:
             results.append(fn(*args))
@@ -162,7 +238,7 @@ REASONS = {
     "existing_gate_ready": "existujúca brána splnená; preveriť presný switch a rollback",
     "existing_gate_not_met": "existujúca brána nesplnená",
     "current_rule_pair_missing": "chýba aktuálna dvojica pravidiel",
-    "different_rules_unpaired": "odlišné výbery (72 % vs. 60 %); neporovnateľné",
+    "paired_evidence_missing": "chýba aktuálne párové porovnanie",
     "offline_baseline_only": "len historický offline test, nie overený živý model",
     "invalid_evidence": "neplatné meranie",
 }
@@ -182,10 +258,16 @@ def render_text(report):
             if r["sport"] == "TEN":
                 details = f" | {r['settled']}/{r['minimum']} párov; {pct(a['accuracy'])} → {pct(b['accuracy'])}; log loss {a['log_loss']:.3f} → {b['log_loss']:.3f}"
             else:
-                details = f" | samostatne V3 {a['wins']}/{a['settled']}, V5 {b['wins']}/{b['settled']}"
+                details = f" | {r['settled']} párov; {pct(a['accuracy'])} → {pct(b['accuracy'])}; log loss {a['log_loss']:.3f} → {b['log_loss']:.3f}; V5 výbery {r['settled_v5_picks']}/{r['minimum']}"
         elif r["reason"] == "offline_baseline_only":
             a = m["offline_baseline"]
             details = f" | offline {pct(a['accuracy'])}, n={a['sample']}"
+        if r.get("top_selections"):
+            top = r["top_selections"]
+            def hits(key):
+                v=top.get(key)
+                return f"{v['wins']}/{v['settled']}" if v else "—"
+            details += f" | TOP samostatne: V3 72 % {hits('v3_72')}, V5 72 % {hits('v5_72')}, V5 60 % {hits('v5_60')}"
         lines.append(f"{r['sport']}: {label} | {REASONS[r['reason']]}{details}")
     return "\n".join(lines)
 
@@ -193,6 +275,9 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     for sport in ("ten", "tt", "hb"):
         p.add_argument(f"--{sport}", type=Path, help="existing verified private JSON")
+    p.add_argument("--tt-paired", type=Path, help="existing elite-v5-01/score.json")
+    p.add_argument("--tt-shadow", type=Path, help="existing rule-v5-shadow.json")
+    p.add_argument("--tt-cards", type=Path, help="existing official.json")
     p.add_argument("--tt-observed-at", help="verified producer UTC timestamp; not file mtime")
     p.add_argument("--hb-observed-at", help="verified producer UTC timestamp; not file mtime")
     p.add_argument("--format", choices=("text", "json"), default="text")
@@ -205,7 +290,8 @@ def main(argv=None):
         except (OSError, ValueError, UnicodeError):
             return {"invalid": True}
     report = build(read(args.ten), read(args.tt), read(args.hb),
-                   tt_observed_at=args.tt_observed_at, hb_observed_at=args.hb_observed_at)
+                   tt_observed_at=args.tt_observed_at, hb_observed_at=args.hb_observed_at,
+                   tt_paired=read(args.tt_paired), tt_shadow=read(args.tt_shadow), tt_cards=read(args.tt_cards))
     print(render_text(report) if args.format == "text" else json.dumps(report, allow_nan=False))
     return 0
 
